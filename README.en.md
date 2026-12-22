@@ -52,6 +52,10 @@ srv.Start(ctx)
 // when field data changes
 srv.SetValue(ua.NewStringNodeID(ns, "AHU01_Temp"), 21.5, ua.StatusOK, time.Now())
 srv.SetAlarm(server.Alarm{Source: id, Name: "High", Active: true, Severity: 700, Message: "AHU01 temperature high"})
+
+// rename, or change the description: the NodeId stays, so clients' subscriptions keep working
+srv.SetDisplayName(ua.NewStringNodeID(ns, "AHU01_Temp"), "AHU 1 supply air temperature")
+srv.SetDescription(ua.NewStringNodeID(ns, "AHU01_Temp"), "°C")
 ```
 
 ### Client

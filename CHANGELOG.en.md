@@ -11,6 +11,7 @@ Every difference from the gopcua base is listed in [docs/CHANGES.md](docs/CHANGE
 - `certs.Store` also reloads when a trusted certificate, issuer certificate or CRL is overwritten under the same file name. It only looked at the directory's modification time, which overwriting a file does not change, so after a CRL update a revoked certificate was still accepted until a restart or until a file was added or removed.
 - Server: `server.MaxMessageSize(bytes)` sets the largest message the server accepts (the default stays 2 MiB). Clients such as gopcua recreate a whole subscription in one request after a reconnect, which kept failing above 2 MiB with many items.
 - Server: `Server.RecheckAccess()`: call it after changing what `CanRead` allows, and monitored items of variables whose value no longer changes get `BadUserAccessDenied` too (before, access was checked only with the next new value, so a static value never was); the current value is sent again once access is back. The README said values stopped "at once"; corrected.
+- Server: `Server.SetDisplayName` and `Server.SetDescription` change the display name and description of an existing node; the NodeId stays, so clients' monitored items are not affected. Before, the only way was `RemoveNode` and adding it again, which ended the monitored items of the whole subtree with `Bad_NodeIdUnknown`.
 
 ## v0.2.5 (2026-12-22)
 

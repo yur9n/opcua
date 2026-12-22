@@ -327,6 +327,54 @@ func (s *Server) OnWrite(f WriteFunc) {
 	s.writeMu.Unlock()
 }
 
+// SetDisplayName changes the DisplayName of a node; an empty name means
+// its BrowseName, as in AddObject and AddVariable. The NodeId stays, so
+// clients' monitored items, references and saved node ids keep working;
+// the next Read or Browse shows the new name, and monitored items of the
+// DisplayName attribute report it at their next sample. Nodes of the
+// standard namespace 0 cannot be changed.
+func (s *Server) SetDisplayName(nodeID *ua.NodeID, name string) error {
+	n, err := s.appNode(nodeID)
+	if err != nil {
+		return err
+	}
+	n.mu.Lock()
+	if name == "" && n.browseName != nil {
+		name = n.browseName.Name
+	}
+	n.displayName = ua.NewLocalizedText(name)
+	n.mu.Unlock()
+	return nil
+}
+
+// SetDescription changes the Description of a node, as SetDisplayName
+// does for the DisplayName.
+func (s *Server) SetDescription(nodeID *ua.NodeID, description string) error {
+	n, err := s.appNode(nodeID)
+	if err != nil {
+		return err
+	}
+	n.mu.Lock()
+	n.description = ua.NewLocalizedText(description)
+	n.mu.Unlock()
+	return nil
+}
+
+// appNode returns a node of an application namespace.
+func (s *Server) appNode(nodeID *ua.NodeID) (*Node, error) {
+	if nodeID == nil {
+		return nil, fmt.Errorf("server: %w", ua.StatusBadNodeIDInvalid)
+	}
+	if nodeID.Namespace() == 0 {
+		return nil, fmt.Errorf("server: %s: standard nodes cannot be changed", nodeID)
+	}
+	n := s.space.Node(nodeID)
+	if n == nil {
+		return nil, fmt.Errorf("server: %s: %w", nodeID, ua.StatusBadNodeIDUnknown)
+	}
+	return n, nil
+}
+
 // AddReference adds a reference of type refType from source to target,
 // both existing nodes, and its inverse on target. Use it to show a node in
 // a second place, e.g. Organizes from a legacy folder to the same variable.

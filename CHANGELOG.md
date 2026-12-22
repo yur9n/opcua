@@ -11,6 +11,7 @@
 - `certs.Store`：以相同檔名覆寫信任憑證、簽發者憑證或 CRL 也會自動重新載入。之前只看資料夾的修改時間，覆寫檔案不會改變它，更新 CRL 後被撤銷的憑證仍被接受，直到重新啟動或資料夾有檔案增減。
 - 伺服器：`server.MaxMessageSize(bytes)` 設定接受的最大訊息（預設 2 MiB 不變）。gopcua 等用戶端重連後會用一個請求重建整個訂閱，項目多時超過 2 MiB 就一直失敗。
 - 伺服器：`Server.RecheckAccess()`——改了 `CanRead` 允許的範圍後呼叫，值不再變動的變數的監控項目也會收到 `BadUserAccessDenied`（之前只有下一個新值才會檢查，靜態值一直不會）；權限恢復後重新送出目前的值。README 原本寫「立刻停止送值」，已更正。
+- 伺服器：`Server.SetDisplayName`、`Server.SetDescription` 修改既有節點的顯示名稱與說明，NodeId 不變，用戶端的監控項目不受影響。之前只能 `RemoveNode` 再重建，整個子樹的監控項目都會收到 `Bad_NodeIdUnknown`。
 
 ## v0.2.5（2026-12-22）
 

@@ -52,6 +52,10 @@ srv.Start(ctx)
 // 現場資料更新時
 srv.SetValue(ua.NewStringNodeID(ns, "AHU01_Temp"), 21.5, ua.StatusOK, time.Now())
 srv.SetAlarm(server.Alarm{Source: id, Name: "High", Active: true, Severity: 700, Message: "AHU01 溫度過高"})
+
+// 改顯示名稱或說明：NodeId 不變，用戶端的訂閱不受影響
+srv.SetDisplayName(ua.NewStringNodeID(ns, "AHU01_Temp"), "一號空調箱 送風溫度")
+srv.SetDescription(ua.NewStringNodeID(ns, "AHU01_Temp"), "°C")
 ```
 
 ### 用戶端
