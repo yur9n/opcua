@@ -2,8 +2,10 @@ package server
 
 import (
 	"crypto/rand"
+	"crypto/sha1"
 	"crypto/x509"
 	"encoding/hex"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -66,6 +68,8 @@ type Session struct {
 	// clientCert is the leaf certificate of the channel the session was
 	// created on; a session may move only to a channel with the same one.
 	clientCert []byte
+	// clientThumb is the SHA-1 thumbprint of clientCert, as certs uses.
+	clientThumb string
 
 	mu           sync.Mutex
 	channelID    uint32
@@ -162,6 +166,7 @@ func (m *sessionManager) create(sc *uasc.SecureChannel, name string, timeout tim
 		browseCPs:    make(map[string]*browseCP),
 		historyCPs:   make(map[string]*historyCP),
 	}
+	s.clientThumb = thumbprint(s.clientCert)
 	s.pub.init(m.srv.cfg.limits.MaxPublishRequestsPerSession)
 	m.byToken[tokenKey(s.authToken)] = s
 	m.byID[s.id.String()] = s
@@ -182,6 +187,16 @@ func newGUID() string {
 	b[8] = (b[8] & 0x3f) | 0x80
 	h := hex.EncodeToString(b)
 	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
+}
+
+// thumbprint returns the upper-case hex SHA-1 of a DER certificate, the
+// format of certs.Thumbprint, or "" for none.
+func thumbprint(der []byte) string {
+	if len(der) == 0 {
+		return ""
+	}
+	sum := sha1.Sum(der)
+	return strings.ToUpper(hex.EncodeToString(sum[:]))
 }
 
 func leafOf(chain []byte) []byte {

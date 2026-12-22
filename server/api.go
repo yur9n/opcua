@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/ka1hung/opcua/id"
@@ -429,12 +430,16 @@ type SessionInfo struct {
 	// ua.MessageSecurityModeSignAndEncrypt.
 	SecurityPolicyURI string
 	SecurityMode      ua.MessageSecurityMode
-	User              string
-	Activated         bool
-	Created           time.Time
-	LastActivity      time.Time
-	Subscriptions     int
-	MonitoredItems    int
+	// ClientCertThumbprint is the upper-case hex SHA-1 thumbprint of the
+	// client's application certificate, as certs.Thumbprint and
+	// certs.Store.Untrust use it; empty under the None policy.
+	ClientCertThumbprint string
+	User                 string
+	Activated            bool
+	Created              time.Time
+	LastActivity         time.Time
+	Subscriptions        int
+	MonitoredItems       int
 }
 
 // Stats returns the current connections, sessions and subscriptions.
@@ -460,6 +465,8 @@ func (s *Server) sessionInfo(sess *Session) SessionInfo {
 
 		SecurityPolicyURI: sess.secPolicy,
 		SecurityMode:      sess.secMode,
+
+		ClientCertThumbprint: sess.clientThumb,
 	}
 	if sess.identity != nil && !sess.identity.Anonymous() {
 		info.User = sess.identity.UserName
@@ -486,6 +493,27 @@ func (s *Server) SessionOf(ctx context.Context) (SessionInfo, bool) {
 		return SessionInfo{}, false
 	}
 	return s.sessionInfo(sess), true
+}
+
+// CloseSessionsWithCertificate closes the sessions whose client
+// application certificate has the thumbprint (hex SHA-1, any case, as
+// certs.Thumbprint) and returns how many it closed. Call it after
+// certs.Store.Untrust so that clients already connected with the
+// certificate lose their sessions too; they cannot open a new one, as
+// CreateSession checks the trust store again.
+func (s *Server) CloseSessionsWithCertificate(thumbprint string) int {
+	if thumbprint == "" {
+		return 0
+	}
+	s.certCloseGen.Add(1)
+	n := 0
+	for _, sess := range s.sessions.list() {
+		if strings.EqualFold(sess.clientThumb, thumbprint) {
+			s.sessions.close(sess, true)
+			n++
+		}
+	}
+	return n
 }
 
 // CloseSession closes a session and deletes its subscriptions; the client

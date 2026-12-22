@@ -164,6 +164,13 @@ for _, s := range srv.Stats().Sessions {
 
 `srv.SessionOf(ctx)` tells write, method and acknowledge callbacks which client the request came from.
 
+`ClientCertThumbprint` in `SessionInfo` is the thumbprint of the client certificate (in the format of `certs.Thumbprint`). Untrusting a client certificate does not end the sessions already using it; close them as well:
+
+```go
+_ = store.Untrust(thumb)
+srv.CloseSessionsWithCertificate(thumb) // a new CreateSession checks the trust list again and fails
+```
+
 ## Layout
 
 | Path | Contents |

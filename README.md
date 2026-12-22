@@ -164,6 +164,13 @@ for _, s := range srv.Stats().Sessions {
 
 `srv.SessionOf(ctx)` 可以在寫入、方法、確認警報的回呼裡取得是哪個用戶端在操作。
 
+`SessionInfo` 的 `ClientCertThumbprint` 是用戶端憑證指紋（與 `certs.Thumbprint` 同格式）。取消信任某張用戶端憑證時，已經用它連上的工作階段不會自己斷，要一起關掉：
+
+```go
+_ = store.Untrust(thumb)
+srv.CloseSessionsWithCertificate(thumb) // 新的 CreateSession 會再查信任清單而被拒
+```
+
 ## 目錄
 
 | 路徑 | 內容 |

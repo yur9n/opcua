@@ -12,6 +12,7 @@ Every difference from the gopcua base is listed in [docs/CHANGES.md](docs/CHANGE
 - Server: `server.MaxMessageSize(bytes)` sets the largest message the server accepts (the default stays 2 MiB). Clients such as gopcua recreate a whole subscription in one request after a reconnect, which kept failing above 2 MiB with many items.
 - Server: `Server.RecheckAccess()`: call it after changing what `CanRead` allows, and monitored items of variables whose value no longer changes get `BadUserAccessDenied` too (before, access was checked only with the next new value, so a static value never was); the current value is sent again once access is back. The README said values stopped "at once"; corrected.
 - Server: `Server.SetDisplayName` and `Server.SetDescription` change the display name and description of an existing node; the NodeId stays, so clients' monitored items are not affected. Before, the only way was `RemoveNode` and adding it again, which ended the monitored items of the whole subtree with `Bad_NodeIdUnknown`.
+- Server: `Server.CloseSessionsWithCertificate(thumbprint)` closes every session using a client certificate (for use after `certs.Store.Untrust`), and `SessionInfo` has `ClientCertThumbprint` (in the format of `certs.Thumbprint`). Before, the only way was to match the ApplicationUri against `ClientURI`, which several certificates can share.
 
 ## v0.2.5 (2026-12-22)
 

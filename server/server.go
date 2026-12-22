@@ -8,6 +8,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ka1hung/opcua/schema"
@@ -26,6 +27,11 @@ type Server struct {
 	sessions *sessionManager
 	subs     *subscriptionManager
 	handlers map[uint16]Handler
+
+	// certCloseGen counts CloseSessionsWithCertificate calls, so that a
+	// CreateSession that ran at the same time can tell it may have been
+	// missed.
+	certCloseGen atomic.Uint64
 
 	mu        sync.Mutex
 	state     ua.ServerState

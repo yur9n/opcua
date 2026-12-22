@@ -94,11 +94,19 @@ func (s *Server) endpointsFor(u string) []*ua.EndpointDescription {
 	return out
 }
 
+// testHookCreateSession, if a test sets it, runs in CreateSession after
+// the client checks.
+var testHookCreateSession func()
+
 // https://reference.opcfoundation.org/Core/Part4/v105/docs/5.6.2
 func (s *Server) createSession(ctx context.Context, r *Request) (ua.Response, error) {
 	req := r.Body.(*ua.CreateSessionRequest)
+	gen := s.certCloseGen.Load()
 	if err := s.checkClient(r.SC, req); err != nil {
 		return nil, err
+	}
+	if testHookCreateSession != nil {
+		testHookCreateSession()
 	}
 
 	timeout := time.Duration(req.RequestedSessionTimeout * float64(time.Millisecond))
@@ -114,6 +122,15 @@ func (s *Server) createSession(ctx context.Context, r *Request) (ua.Response, er
 	sess, err := s.sessions.create(r.SC, req.SessionName, timeout)
 	if err != nil {
 		return nil, err
+	}
+	// A CloseSessionsWithCertificate that ran since checkClient may have
+	// listed the sessions before this one was added, after the application
+	// removed the certificate from the trust store: check it again.
+	if s.certCloseGen.Load() != gen {
+		if err := s.checkClient(r.SC, req); err != nil {
+			s.sessions.close(sess, true)
+			return nil, err
+		}
 	}
 	nonce := randomBytes(sessionNonceLength)
 	sess.mu.Lock()

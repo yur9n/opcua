@@ -6,3 +6,7 @@ func SetLastSubscriptionID(s *Server, id uint32) {
 	defer s.subs.mu.Unlock()
 	s.subs.nextSub = id
 }
+
+// SetCreateSessionHook sets a function CreateSession runs after the client
+// checks; nil removes it.
+func SetCreateSessionHook(f func()) { testHookCreateSession = f }

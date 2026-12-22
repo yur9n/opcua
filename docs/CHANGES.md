@@ -164,3 +164,4 @@
 - **`MaxMessageSize`**（`server`）：伺服器 ACK 的 MaxMessageSize 可設定（MaxChunkCount 隨之放大），預設 2 MiB 不變。
 - **`RecheckAccess`**（`server`）：對推送型監控項目重新套用 `CanRead`，只在權限與最後送出的狀態不一致時送出（權限沒變的項目不受影響）；恢復權限時送出當下讀到的值，與同時的 SetValue 交錯時可能後送較舊的值，與兩個併發 SetValue 的情形相同。
 - **`SetDisplayName`、`SetDescription`**（`server`）：就地修改節點屬性，NodeId 不變；命名空間 0 不可改。
+- **依憑證關閉工作階段**（`server`）：`SessionInfo.ClientCertThumbprint`、`Server.CloseSessionsWithCertificate`。`certCloseGen` 計數讓同時進行、已通過信任檢查但還沒列入清單的 CreateSession 再檢查一次信任清單。
