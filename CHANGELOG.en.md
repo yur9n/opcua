@@ -8,6 +8,7 @@ Every difference from the gopcua base is listed in [docs/CHANGES.md](docs/CHANGE
 
 - Server: after `Close()` the old server, with its whole address space, could stay in memory for up to 75 minutes once any client had connected (even just for GetEndpoints). The security token expiry timer of a secure channel was not stopped when the channel ended, and its callback held the whole `Server` through the channel's configuration; an application that closes and rebuilds its server (e.g. to apply new settings) kept one more address space per rebuild. When a channel ends, the timer is now stopped and its reference to the channel cleared (new `uasc.SecureChannel.StopTimers`); stopping alone is not enough, as the Go runtime may keep a stopped timer, with its callback, until the time it was set for.
 - Server: subscription ids start at a random number. They used to start at 1 in every server, so after a server was restarted or rebuilt, a client with several subscriptions (gopcua, this package) that deletes each old id before it recreates the subscription deleted ones it had just recreated: 1 of 8 could be left, with no error on either side.
+- `certs.Store` also reloads when a trusted certificate, issuer certificate or CRL is overwritten under the same file name. It only looked at the directory's modification time, which overwriting a file does not change, so after a CRL update a revoked certificate was still accepted until a restart or until a file was added or removed.
 
 ## v0.2.5 (2026-12-22)
 
