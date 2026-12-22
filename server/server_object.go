@@ -71,6 +71,9 @@ func (s *Server) initServerObject() {
 
 	lim := s.cfg.limits
 	maxNodes := uint32(lim.MaxNodesPerRequest)
+	// 0 means no limit (OPC 10000-5 §6.3.2).
+	fixed(id.Server_ServerCapabilities_MaxMonitoredItems, uint32(max(lim.MaxMonitoredItems, 0)))
+	fixed(id.Server_ServerCapabilities_MaxMonitoredItemsPerSubscription, uint32(lim.MaxMonitoredItemsPerSubscription))
 	fixed(id.Server_ServerCapabilities_ServerProfileArray, []string{
 		"http://opcfoundation.org/UA-Profile/Server/MicroEmbeddedDevice",
 	})

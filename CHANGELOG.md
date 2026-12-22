@@ -13,6 +13,7 @@
 - 伺服器：`Server.RecheckAccess()`——改了 `CanRead` 允許的範圍後呼叫，值不再變動的變數的監控項目也會收到 `BadUserAccessDenied`（之前只有下一個新值才會檢查，靜態值一直不會）；權限恢復後重新送出目前的值。README 原本寫「立刻停止送值」，已更正。
 - 伺服器：`Server.SetDisplayName`、`Server.SetDescription` 修改既有節點的顯示名稱與說明，NodeId 不變，用戶端的監控項目不受影響。之前只能 `RemoveNode` 再重建，整個子樹的監控項目都會收到 `Bad_NodeIdUnknown`。
 - 伺服器：`Server.CloseSessionsWithCertificate(thumbprint)` 關掉使用某張用戶端憑證的所有工作階段（`certs.Store.Untrust` 之後用）；`SessionInfo` 增加 `ClientCertThumbprint`（與 `certs.Thumbprint` 同格式）。之前只能用 ApplicationUri 比對 `ClientURI`，不同憑證可能同一個 URI。
+- 伺服器：`Stats.MonitoredItems` 回報整台伺服器目前的監控項目數；ServerCapabilities 的 MaxMonitoredItems、MaxMonitoredItemsPerSubscription 回報設定的上限（之前沒有值）。
 
 ## v0.2.5（2026-12-22）
 

@@ -415,6 +415,9 @@ type Stats struct {
 	Connections   int
 	Sessions      []SessionInfo
 	Subscriptions int
+	// MonitoredItems counts the monitored items of all subscriptions,
+	// including those a closed session left for transfer.
+	MonitoredItems int
 }
 
 // SessionInfo describes a session for display.
@@ -444,7 +447,11 @@ type SessionInfo struct {
 
 // Stats returns the current connections, sessions and subscriptions.
 func (s *Server) Stats() Stats {
-	st := Stats{Connections: s.cb.count(), Subscriptions: s.subs.count()}
+	st := Stats{
+		Connections:    s.cb.count(),
+		Subscriptions:  s.subs.count(),
+		MonitoredItems: int(s.subs.items.Load()),
+	}
 	for _, sess := range s.sessions.list() {
 		st.Sessions = append(st.Sessions, s.sessionInfo(sess))
 	}
