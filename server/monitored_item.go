@@ -49,19 +49,71 @@ type monitoredItem struct {
 
 func (it *monitoredItem) isEvent() bool { return it.attr == ua.AttributeIDEventNotifier }
 
-// onValue receives a new value of a pushed item.
+// onValue receives a new value of a pushed item; nil reports that the
+// user may no longer read it.
 func (it *monitoredItem) onValue(dv *ua.DataValue) {
 	// A pushed value bypasses readAttribute, so the user's read access is
 	// applied here, for every value: a CanRead that turns false after the
 	// item was created stops the values, and the client gets
 	// Bad_UserAccessDenied in their place (OPC 10000-4 §5.12.2.2). The
 	// callback runs outside the item's lock.
-	if !it.mayReadValue() {
+	if dv == nil || !it.mayReadValue() {
 		dv = &ua.DataValue{Status: ua.StatusBadUserAccessDenied, ServerTimestamp: time.Now()}
 	}
 	it.mu.Lock()
 	defer it.mu.Unlock()
 	it.offerLocked(dv)
+}
+
+// RecheckAccess applies CanRead again to every monitored item of a
+// variable's Value that gets its values through SetValue. Those items check
+// CanRead with each new value, so a variable whose value does not change
+// would go on showing its last value after the user lost read access; call
+// RecheckAccess after changing what CanRead allows, and such items report
+// Bad_UserAccessDenied at the next publish, or the current value again
+// once access is back. Sampled items check access at each sample and need
+// no call. To end a user's access altogether, CloseSession is still the
+// surer way.
+func (s *Server) RecheckAccess() {
+	s.subs.mu.Lock()
+	subs := make([]*subscription, 0, len(s.subs.subs))
+	for _, sub := range s.subs.subs {
+		subs = append(subs, sub)
+	}
+	s.subs.mu.Unlock()
+	for _, sub := range subs {
+		sub.mu.Lock()
+		items := make([]*monitoredItem, 0, len(sub.items))
+		for _, it := range sub.items {
+			items = append(items, it)
+		}
+		sub.mu.Unlock()
+		for _, it := range items {
+			it.recheck()
+		}
+	}
+}
+
+// recheck reports a change of the user's read access to a pushed item.
+// It offers something only when access and the last reported value
+// disagree, so that an item whose access did not change is left alone.
+// When access comes back it offers the value it reads then; a SetValue
+// at the same moment may still be followed by that older value, as with
+// two concurrent SetValue calls.
+func (it *monitoredItem) recheck() {
+	it.mu.Lock()
+	pushed := it.pushed && it.attr == ua.AttributeIDValue
+	denied := it.last != nil && it.last.Status == ua.StatusBadUserAccessDenied
+	it.mu.Unlock()
+	if !pushed {
+		return
+	}
+	switch may := it.mayReadValue(); {
+	case !may && !denied:
+		it.onValue(nil)
+	case may && denied:
+		it.onValue(it.node.dataValue())
+	}
 }
 
 // mayReadValue reports whether the item's user may still read the value

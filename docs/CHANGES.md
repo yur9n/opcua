@@ -162,3 +162,4 @@
 - **訂閱編號隨機起算**（`server`）：`subscriptionManager.nextSub` 以 `crypto/rand` 取起始值（跳過 0 與使用中的編號，uint32 溢位時回繞），前一個伺服器實例的編號在新實例上回 `BadSubscriptionIdInvalid`；剛好重疊的機率約為（舊編號數＋新編號數）/2^32。
 - **信任清單偵測覆寫**（`certs`）：`Store.refresh` 由比對目錄修改時間改為比對每個檔案的名稱、大小、修改時間（trusted、issuers 的憑證與 CRL），只列目錄、不讀檔。大小與修改時間都相同的替換偵測不到，需呼叫 `Reload`。
 - **`MaxMessageSize`**（`server`）：伺服器 ACK 的 MaxMessageSize 可設定（MaxChunkCount 隨之放大），預設 2 MiB 不變。
+- **`RecheckAccess`**（`server`）：對推送型監控項目重新套用 `CanRead`，只在權限與最後送出的狀態不一致時送出（權限沒變的項目不受影響）；恢復權限時送出當下讀到的值，與同時的 SetValue 交錯時可能後送較舊的值，與兩個併發 SetValue 的情形相同。

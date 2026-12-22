@@ -156,7 +156,7 @@ for _, s := range srv.Stats().Sessions {
 
 - `UserNameAuthenticator` 每次都要查**目前**的帳號狀態（不要用登入時快取的結果），重連時才會被拒絕。
 - 如果不希望對方改用匿名連回來讀資料，就不要開 `ua.UserTokenTypeAnonymous`。
-- 變數的 `CanRead` / `CanWrite` 也查目前的帳號狀態的話，就算還沒踢掉，訂閱也會立刻停止送值（收到 `BadUserAccessDenied`）。
+- 變數的 `CanRead` / `CanWrite` 也查目前的帳號狀態的話，就算還沒踢掉，訂閱在下一個新值時就改送 `BadUserAccessDenied`。值不再變動的變數不會有新值，改了權限後呼叫 `srv.RecheckAccess()`，這些監控項目也會立刻收到 `BadUserAccessDenied`（權限恢復後再呼叫一次，會重新送出目前的值）。
 
 `srv.SessionOf(ctx)` 可以在寫入、方法、確認警報的回呼裡取得是哪個用戶端在操作。
 

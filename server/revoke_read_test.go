@@ -43,3 +43,35 @@ func TestRevokedReadStopsPushedValues(t *testing.T) {
 	require.NoError(t, f.srv.SetValue(f.id("Revocable"), 4.0, ua.StatusOK, time.Time{}))
 	require.Equal(t, 4.0, next(t, ch, 2*time.Second).Value.Value(), "values resume when read is allowed again")
 }
+
+// A value that does not change gets no new check of CanRead by itself;
+// RecheckAccess applies it to such items too.
+func TestRecheckAccessStaticValue(t *testing.T) {
+	f := newFixture(t)
+	var allowed atomic.Bool
+	allowed.Store(true)
+	_, err := f.srv.AddVariable(f.id("Points"), server.VariableSpec{
+		NodeID: f.id("Static"), BrowseName: "Static", DataType: ua.TypeIDDouble, Value: 1.0,
+		CanRead: func(*server.Identity) bool { return allowed.Load() },
+	})
+	require.NoError(t, err)
+
+	c := f.anon(t)
+	ch, st := subscribe(t, c, f.id("Static"), nil)
+	require.Equal(t, ua.StatusOK, st)
+	require.Equal(t, 1.0, next(t, ch, 2*time.Second).Value.Value())
+
+	allowed.Store(false)
+	require.Nil(t, next(t, ch, 300*time.Millisecond), "nothing without a new value")
+	f.srv.RecheckAccess()
+	dv := next(t, ch, 2*time.Second)
+	require.NotNil(t, dv)
+	require.Equal(t, ua.StatusBadUserAccessDenied, dv.Status)
+
+	f.srv.RecheckAccess()
+	require.Nil(t, next(t, ch, 300*time.Millisecond), "no repeat while still denied")
+
+	allowed.Store(true)
+	f.srv.RecheckAccess()
+	require.Equal(t, 1.0, next(t, ch, 2*time.Second).Value.Value(), "the value again once access is back")
+}

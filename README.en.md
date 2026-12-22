@@ -156,7 +156,7 @@ for _, s := range srv.Stats().Sessions {
 
 - `UserNameAuthenticator` must check the account's **current** state on every call (not a result cached at login), so the reconnect is refused.
 - Do not enable `ua.UserTokenTypeAnonymous` if the client must not come back anonymously to read.
-- If the variables' `CanRead` / `CanWrite` also check the current state, subscriptions stop sending values at once (`BadUserAccessDenied`), even before the session is closed.
+- If the variables' `CanRead` / `CanWrite` also check the current state, subscriptions send `BadUserAccessDenied` instead of the next new value, even before the session is closed. A variable whose value no longer changes gets no new value; call `srv.RecheckAccess()` after changing access, and its monitored items get `BadUserAccessDenied` at once (call it again when access is back to send the current value again).
 
 `srv.SessionOf(ctx)` tells write, method and acknowledge callbacks which client the request came from.
 
