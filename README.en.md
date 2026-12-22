@@ -145,6 +145,8 @@ For reference (240,000 points, every point updated each second, all subscribed b
 
 Subscribing to 240,000 points takes about 11 seconds. On a gateway with little memory, measure first with uatester.
 
+The table was measured with v0.2.4. Later versions use smaller nodes: 240,000 variables (500 × 48 × 10, plus 24,000 objects) take a Go heap of about 185 MB instead of 268 MB after loading, or 436 MB instead of 574 MB when every variable has a `Unit` (Windows amd64, no subscriptions, HeapAlloc after GC). `Unit` and `EURange` add a property node each per variable; with many points, set them only where needed.
+
 ## Disconnecting clients
 
 When an account is disabled, close the sessions it already has:

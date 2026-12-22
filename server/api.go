@@ -74,7 +74,7 @@ func (s *Server) AddObject(parent *ua.NodeID, spec ObjectSpec) (*Node, error) {
 		class:       ua.NodeClassObject,
 		browseName:  &ua.QualifiedName{NamespaceIndex: spec.NodeID.Namespace(), Name: spec.BrowseName},
 		displayName: ua.NewLocalizedText(orDefault(spec.DisplayName, spec.BrowseName)),
-		description: ua.NewLocalizedText(spec.Description),
+		description: optText(spec.Description),
 	}
 	if spec.EventNotifier {
 		n.eventNotifier = EventNotifierSubscribeToEvents
@@ -174,11 +174,7 @@ func (s *Server) AddVariable(parent *ua.NodeID, spec VariableSpec) (*Node, error
 	}
 	dt := spec.DataTypeID
 	if dt == nil {
-		if spec.DataType == 0 {
-			dt = ua.NewNumericNodeID(0, id.BaseDataType)
-		} else {
-			dt = ua.NewNumericNodeID(0, uint32(spec.DataType))
-		}
+		dt = builtinDataType(spec.DataType)
 	}
 	al := AccessLevelCurrentRead
 	if spec.Writable {
@@ -196,17 +192,21 @@ func (s *Server) AddVariable(parent *ua.NodeID, spec VariableSpec) (*Node, error
 		class:       ua.NodeClassVariable,
 		browseName:  &ua.QualifiedName{NamespaceIndex: spec.NodeID.Namespace(), Name: spec.BrowseName},
 		displayName: ua.NewLocalizedText(orDefault(spec.DisplayName, spec.BrowseName)),
-		description: ua.NewLocalizedText(spec.Description),
+		description: optText(spec.Description),
 		dataType:    dt,
 		valueRank:   rank,
 		accessLevel: al,
-		minSampling: spec.MinimumSamplingInterval,
 		historizing: spec.Historizing,
-		euRange:     spec.EURange,
 		canRead:     spec.CanRead,
 		canWrite:    spec.CanWrite,
 		onWrite:     spec.OnWrite,
 		value:       &ua.DataValue{Value: nullVariant(), Status: ua.StatusBadWaitingForInitialData, ServerTimestamp: time.Now()},
+	}
+	if spec.MinimumSamplingInterval != 0 {
+		n.setExtra().minSampling = spec.MinimumSamplingInterval
+	}
+	if spec.EURange != nil {
+		n.setExtra().euRange = spec.EURange
 	}
 	if spec.Value != nil {
 		v, err := ua.NewVariant(spec.Value)
@@ -244,6 +244,26 @@ func (s *Server) AddVariable(parent *ua.NodeID, spec VariableSpec) (*Node, error
 		}
 	}
 	return n, nil
+}
+
+// builtinTypes are the DataType ids of the built-in types (index = TypeID)
+// and, at 0, of BaseDataType. Variables share them instead of each having
+// its own copy; nothing changes a NodeID in place.
+var builtinTypes = func() (ids [26]*ua.NodeID) {
+	ids[0] = ua.NewNumericNodeID(0, id.BaseDataType)
+	for t := 1; t < len(ids); t++ {
+		ids[t] = ua.NewNumericNodeID(0, uint32(t))
+	}
+	return ids
+}()
+
+// builtinDataType returns the DataType id of a built-in type; 0 means
+// BaseDataType.
+func builtinDataType(t ua.TypeID) *ua.NodeID {
+	if int(t) < len(builtinTypes) {
+		return builtinTypes[t]
+	}
+	return ua.NewNumericNodeID(0, uint32(t))
 }
 
 // addProperty adds a read-only property to a node. Its id is the parent's
@@ -356,7 +376,7 @@ func (s *Server) SetDescription(nodeID *ua.NodeID, description string) error {
 		return err
 	}
 	n.mu.Lock()
-	n.description = ua.NewLocalizedText(description)
+	n.description = optText(description)
 	n.mu.Unlock()
 	return nil
 }

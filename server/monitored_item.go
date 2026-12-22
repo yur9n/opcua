@@ -490,7 +490,7 @@ func (s *Server) reviseItem(it *monitoredItem, sub *subscription, p *ua.Monitori
 		d = lim.MinSamplingInterval
 	}
 	it.node.mu.RLock()
-	if min := time.Duration(it.node.minSampling * float64(time.Millisecond)); d < min {
+	if min := time.Duration(it.node.extra().minSampling * float64(time.Millisecond)); d < min {
 		d = min
 	}
 	it.node.mu.RUnlock()
@@ -545,7 +545,7 @@ func (s *Server) checkFilter(attr ua.AttributeID, n *Node, f *ua.ExtensionObject
 			return nil, 0, ua.StatusBadFilterNotAllowed
 		}
 		n.mu.RLock()
-		dt, eu := n.dataType, n.euRange
+		dt, eu := n.dataType, n.extra().euRange
 		n.mu.RUnlock()
 		if t, numeric := s.builtinOf(dt); !numeric && !isNumericType(t) {
 			return nil, 0, ua.StatusBadFilterNotAllowed

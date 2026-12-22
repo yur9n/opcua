@@ -100,7 +100,7 @@ func (s *Server) readAttribute(who *Identity, rv *ua.ReadValueID, ttr ua.Timesta
 		if class != ua.NodeClassReferenceType {
 			dv = badValue(ua.StatusBadAttributeIDInvalid)
 		} else {
-			dv = variantOf(orEmpty(n.inverseName))
+			dv = variantOf(orEmpty(n.extra().inverseName))
 		}
 	case ua.AttributeIDContainsNoLoops:
 		if class != ua.NodeClassView {
@@ -129,10 +129,10 @@ func (s *Server) readAttribute(who *Identity, rv *ua.ReadValueID, ttr ua.Timesta
 	case ua.AttributeIDArrayDimensions:
 		if !isVar {
 			dv = badValue(ua.StatusBadAttributeIDInvalid)
-		} else if n.arrayDims == nil {
+		} else if n.extra().arrayDims == nil {
 			dv = variantOf(nil)
 		} else {
-			dv = variantOf(append([]uint32(nil), n.arrayDims...))
+			dv = variantOf(append([]uint32(nil), n.extra().arrayDims...))
 		}
 	case ua.AttributeIDAccessLevel:
 		if class != ua.NodeClassVariable {
@@ -144,7 +144,7 @@ func (s *Server) readAttribute(who *Identity, rv *ua.ReadValueID, ttr ua.Timesta
 		if class != ua.NodeClassVariable {
 			dv = badValue(ua.StatusBadAttributeIDInvalid)
 		} else {
-			dv = variantOf(n.minSampling)
+			dv = variantOf(n.extra().minSampling)
 		}
 	case ua.AttributeIDHistorizing:
 		if class != ua.NodeClassVariable {
@@ -205,6 +205,16 @@ func (s *Server) readAttribute(who *Identity, rv *ua.ReadValueID, ttr ua.Timesta
 		dv.Value = v
 	}
 	return withTimestamps(dv, ttr)
+}
+
+// optText returns a LocalizedText for s, or nil for "" (read as the empty
+// text by orEmpty); most nodes have no description, and a nil one saves
+// an allocation for each.
+func optText(s string) *ua.LocalizedText {
+	if s == "" {
+		return nil
+	}
+	return ua.NewLocalizedText(s)
 }
 
 func orEmpty(t *ua.LocalizedText) *ua.LocalizedText {

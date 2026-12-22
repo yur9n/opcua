@@ -237,12 +237,16 @@ func (imp *nodeSetImporter) node(x *xmlNode) (*Node, error) {
 				return nil, fmt.Errorf("nodeset: %s: DataType: %w", x.NodeID, err)
 			}
 		}
-		n.arrayDims = parseDims(x.ArrayDims)
+		if dims := parseDims(x.ArrayDims); dims != nil {
+			n.setExtra().arrayDims = dims
+		}
 		n.accessLevel = AccessLevelCurrentRead
 		if x.AccessLevel != nil {
 			n.accessLevel = *x.AccessLevel
 		}
-		n.minSampling = x.MinSampling
+		if x.MinSampling != 0 {
+			n.setExtra().minSampling = x.MinSampling
+		}
 		n.historizing = x.Historizing
 		n.isAbstract = x.IsAbstract
 		if x.Value != nil && len(x.Value.Children) > 0 {
@@ -258,7 +262,7 @@ func (imp *nodeSetImporter) node(x *xmlNode) (*Node, error) {
 	case ua.NodeClassReferenceType:
 		n.isAbstract = x.IsAbstract
 		n.symmetric = x.Symmetric
-		n.inverseName = localizedText(x.InverseName, "")
+		n.setExtra().inverseName = localizedText(x.InverseName, "")
 	default:
 		n.isAbstract = x.IsAbstract
 	}

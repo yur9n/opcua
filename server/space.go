@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"hash/maphash"
 	"strconv"
 	"sync"
 	"time"
@@ -42,55 +43,94 @@ type reference struct {
 type WriteFunc func(ctx context.Context, who *Identity, node *ua.NodeID, value *ua.Variant) ua.StatusCode
 
 // Node is a node of the address space.
+//
+// An application may add hundreds of thousands of variables, so the
+// struct is kept small: pointers first and the small fields packed at the
+// end (176 bytes on 64-bit), and the attributes few nodes have in ext.
 type Node struct {
 	mu sync.RWMutex
 
 	id          *ua.NodeID
-	class       ua.NodeClass
 	browseName  *ua.QualifiedName
 	displayName *ua.LocalizedText
 	description *ua.LocalizedText
-	writeMask   uint32
 
 	// Variable and VariableType
-	value       *ua.DataValue
-	valueFunc   func() *ua.DataValue
-	dataType    *ua.NodeID
-	valueRank   int32
-	arrayDims   []uint32
+	value     *ua.DataValue
+	valueFunc func() *ua.DataValue
+	dataType  *ua.NodeID
+	canRead   func(*Identity) bool
+	canWrite  func(*Identity) bool
+	onWrite   WriteFunc
+
+	// ext holds the attributes few nodes have; nil when all are zero.
+	ext *nodeExt
+
+	// guarded by AddressSpace.mu
+	refs []reference
+	// refIdx indexes refs once there are more than refIndexMin of them, so
+	// that adding a reference to a node with many (a type definition, a
+	// folder of many points) does not scan them all; nil below that. It
+	// counts the references per hash of (type, target, direction): only a
+	// hash that is present needs a scan to tell a duplicate from a
+	// collision. A type definition gets an entry per instance, so an entry
+	// must be small: a hash and a count take about a tenth of the memory of
+	// two key strings.
+	refIdx map[uint64]uint32
+
+	// monitored items of the Value attribute; guarded by mu
+	items map[*monitoredItem]struct{}
+
+	class     ua.NodeClass
+	writeMask uint32
+	valueRank int32
+
 	accessLevel byte
-	minSampling float64
 	historizing bool
-	euRange     *Range
-	canRead     func(*Identity) bool
-	canWrite    func(*Identity) bool
-	onWrite     WriteFunc
 
 	// Object and View
 	eventNotifier   byte
 	containsNoLoops bool
 
 	// ObjectType, VariableType, ReferenceType, DataType
-	isAbstract  bool
-	symmetric   bool
-	inverseName *ua.LocalizedText
+	isAbstract bool
+	symmetric  bool
 
 	// Method
 	executable bool
-	call       MethodFunc
 	// readOnlyCall marks a method that changes nothing, which anonymous
 	// users may call even when AnonymousReadOnly is set.
 	readOnlyCall bool
+}
 
-	// guarded by AddressSpace.mu
-	refs []reference
-	// refIdx indexes refs once there are more than refIndexMin of them, so
-	// that adding a reference to a node with many (a type definition, a
-	// folder of many points) does not scan them all; nil below that.
-	refIdx map[refKey]struct{}
+// nodeExt holds the attributes of a Node that most nodes do not have.
+type nodeExt struct {
+	arrayDims   []uint32          // Variable, VariableType
+	minSampling float64           // Variable
+	euRange     *Range            // Variable
+	inverseName *ua.LocalizedText // ReferenceType
+	call        MethodFunc        // Method
+}
 
-	// monitored items of the Value attribute; guarded by mu
-	items map[*monitoredItem]struct{}
+// noExt stands in for a nil Node.ext; it must not be changed.
+var noExt nodeExt
+
+// extra returns the node's rare attributes for reading. Called with mu
+// held, or before the node is shared.
+func (n *Node) extra() *nodeExt {
+	if n.ext == nil {
+		return &noExt
+	}
+	return n.ext
+}
+
+// setExtra returns the node's rare attributes for writing, allocating
+// them. Called with mu held, or before the node is shared.
+func (n *Node) setExtra() *nodeExt {
+	if n.ext == nil {
+		n.ext = &nodeExt{}
+	}
+	return n.ext
 }
 
 // ID returns the node's id.
@@ -213,23 +253,54 @@ func (s *AddressSpace) addRefLocked(source, refType, target *ua.NodeID) {
 // them.
 const refIndexMin = 64
 
-type refKey struct {
-	refType, target string
-	forward         bool
+// refSeed seeds the hashes of refIdx; they never leave the process.
+var refSeed = maphash.MakeSeed()
+
+// hash returns the refIdx hash of r. Equal node ids hash alike whatever
+// their encoding, as sameID compares them.
+func (r reference) hash() uint64 {
+	var h maphash.Hash
+	h.SetSeed(refSeed)
+	writeID(&h, r.refType)
+	writeID(&h, r.target)
+	if r.forward {
+		h.WriteByte(1)
+	} else {
+		h.WriteByte(0)
+	}
+	return h.Sum64()
 }
 
-func (r reference) key() refKey {
-	return refKey{refType: key(r.refType), target: key(r.target), forward: r.forward}
+func writeID(h *maphash.Hash, id *ua.NodeID) {
+	var b [7]byte
+	ns := id.Namespace()
+	b[0], b[1] = byte(ns), byte(ns>>8)
+	switch {
+	case numericID(id):
+		v := id.IntID()
+		b[2], b[3], b[4], b[5], b[6] = 'i', byte(v), byte(v>>8), byte(v>>16), byte(v>>24)
+		h.Write(b[:])
+	case id.Type() == ua.NodeIDTypeString:
+		b[2] = 's'
+		h.Write(b[:3])
+		h.WriteString(id.StringID())
+		h.WriteByte(0)
+	default:
+		b[2] = 'x'
+		h.Write(b[:3])
+		h.WriteString(id.String())
+		h.WriteByte(0)
+	}
 }
 
 // addRef appends r unless the node already has it.
 func (n *Node) addRef(r reference) {
 	if n.refIdx != nil {
-		k := r.key()
-		if _, ok := n.refIdx[k]; ok {
+		k := r.hash()
+		if n.refIdx[k] > 0 && hasRef(n.refs, r.refType, r.target, r.forward) {
 			return
 		}
-		n.refIdx[k] = struct{}{}
+		n.refIdx[k]++
 		n.refs = append(n.refs, r)
 		return
 	}
@@ -238,10 +309,20 @@ func (n *Node) addRef(r reference) {
 	}
 	n.refs = append(n.refs, r)
 	if len(n.refs) > refIndexMin {
-		n.refIdx = make(map[refKey]struct{}, 2*len(n.refs))
+		n.refIdx = make(map[uint64]uint32, 2*len(n.refs))
 		for _, x := range n.refs {
-			n.refIdx[x.key()] = struct{}{}
+			n.refIdx[x.hash()]++
 		}
+	}
+}
+
+// unindex removes one count of r from refIdx.
+func (n *Node) unindex(r reference) {
+	k := r.hash()
+	if c := n.refIdx[k]; c > 1 {
+		n.refIdx[k] = c - 1
+	} else {
+		delete(n.refIdx, k)
 	}
 }
 
@@ -252,7 +333,7 @@ func (n *Node) dropRefs(target *ua.NodeID) {
 		if !sameID(r.target, target) {
 			out = append(out, r)
 		} else if n.refIdx != nil {
-			delete(n.refIdx, r.key())
+			n.unindex(r)
 		}
 	}
 	clear(n.refs[len(out):])

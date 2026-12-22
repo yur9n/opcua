@@ -44,10 +44,10 @@ func (s *Server) AddMethod(object *ua.NodeID, spec MethodSpec) (*Node, error) {
 		class:       ua.NodeClassMethod,
 		browseName:  &ua.QualifiedName{NamespaceIndex: spec.NodeID.Namespace(), Name: spec.BrowseName},
 		displayName: ua.NewLocalizedText(orDefault(spec.DisplayName, spec.BrowseName)),
-		description: ua.NewLocalizedText(spec.Description),
+		description: optText(spec.Description),
 		executable:  true,
 		canWrite:    spec.CanCall,
-		call:        spec.Handler,
+		ext:         &nodeExt{call: spec.Handler},
 	}
 	if err := s.space.add(n); err != nil {
 		return nil, fmt.Errorf("server: add %s: %w", spec.NodeID, err)
@@ -98,7 +98,7 @@ func (s *Server) SetMethodHandler(method *ua.NodeID, h MethodFunc) error {
 		return fmt.Errorf("server: %s is not a method: %w", method, ua.StatusBadMethodInvalid)
 	}
 	n.mu.Lock()
-	n.call = h
+	n.setExtra().call = h
 	n.mu.Unlock()
 	return nil
 }
@@ -142,7 +142,7 @@ func (s *Server) call(ctx context.Context, who *Identity, c *ua.CallMethodReques
 		return fail(ua.StatusBadMethodInvalid)
 	}
 	m.mu.RLock()
-	exe, h := m.executable, m.call
+	exe, h := m.executable, m.extra().call
 	m.mu.RUnlock()
 	if !exe {
 		return fail(ua.StatusBadNotExecutable)

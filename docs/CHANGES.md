@@ -168,3 +168,4 @@
 - **監控項目總數與上限的回報**（`server`）：`Stats.MonitoredItems`（讀 `subscriptionManager.items`）；ServerCapabilities 的 MaxMonitoredItems、MaxMonitoredItemsPerSubscription。
 - **`Server.Reconfigure`**（`server`）：設定改存 `atomic.Pointer[serverConfig]`，所有讀取點改經 `conf()`；不可在執行中更改的選項回 `ErrRestartRequired`；執行中時重建端點、關閉不再允許的工作階段（含其加密通道）；CreateSession／ActivateSession 拒絕原則已關閉的通道；ServerCapabilities 的上限改為讀取時取值；通道憑證驗證改用目前的信任清單。
 - **`RequireTrustStore`**（`server`）：開了 None 以外的原則卻沒有 `TrustStore`（或開了憑證登入卻沒有信任清單）時 `Start` 失敗，預設不變。
+- **節點省記憶體**（`server`）：`Node` 少用的屬性移到 `nodeExt`、欄位重排（264 → 176 位元組）；`refIdx` 改為雜湊→計數（`hash/maphash`，雜湊命中時再線性確認）；空說明存 nil；內建資料型別 NodeId 共用。24 萬變數堆積 267.5 → 185.0 MB。
