@@ -191,9 +191,31 @@ if errors.Is(err, server.ErrRestartRequired) {
 }
 ```
 
-- 可以改：加密原則與模式、登入方式、`AnonymousReadOnly`、`LenientWriteTypes`、驗證函式、信任清單、`RequireTrustStore`、上限、`HelloTimeout`、記錄器。
-- 立即生效：`GetEndpoints` 回報新的端點；用到已關閉的加密原則或登入方式的工作階段會被關掉。
+- 可以改：加密原則與模式、登入方式、`AnonymousReadOnly`、`LenientWriteTypes`、驗證函式、信任清單、`RequireTrustStore`、上限、`HelloTimeout`、記錄器、`AuditHook`。
+- 立即生效：`GetEndpoints` 回報新的端點；用到已關閉的加密原則或登入方式的工作階段會被關掉（稽核事件 `AuditSessionClosed`，原因 `Bad_SecurityPolicyRejected`／`Bad_IdentityTokenRejected`）。
 - 從下一個請求開始生效：新的驗證函式、信任清單只檢查之後的登入與連線；上限調低不會刪掉已經存在的工作階段、訂閱與監控項目，只拒絕新的。
+
+## 稽核紀錄
+
+`server.AuditHook` 讓應用程式收到連線與登入的稽核事件，附來源位址、用戶端憑證與原因：
+
+```go
+server.AuditHook(func(ev server.AuditEvent) {
+	slog.Info("opcua audit", "type", ev.Type, "addr", ev.ClientAddr, "user", ev.User,
+		"session", ev.Session.ID, "status", ev.Status, "err", ev.Err)
+}),
+```
+
+| 事件 | 何時 |
+|---|---|
+| `AuditChannelRejected` | 安全通道開不起來：用戶端憑證不受信任、金鑰太短、加密原則沒開……；通道開好前連線就出錯（例如用戶端送完 Hello 就重設連線，`Bad_TcpInternalError`）也算，原因看 `Err` |
+| `AuditSessionCreated` / `AuditSessionRejected` | 建立工作階段成功／被拒（例如超過 `MaxSessions`、憑證和 ApplicationUri 不符） |
+| `AuditSessionActivated` / `AuditActivationRejected` | 登入成功／被拒（帳密錯誤、登入方式沒開、簽章不符），`User`、`TokenType` 是嘗試登入的使用者 |
+| `AuditSessionClosed` | 工作階段結束；`Status`：Good＝用戶端自己關、`Bad_Timeout`＝逾時、`Bad_SessionNotActivated`＝超過 `Limits.ActivationTimeout`（預設 30 秒）還沒登入、`Bad_SessionClosed`＝應用程式呼叫 `CloseSession`／`CloseSessionsWithCertificate`、`Bad_Shutdown`＝伺服器關閉、`Bad_SecurityPolicyRejected`／`Bad_IdentityTokenRejected`＝`Reconfigure` 關掉了它的加密原則／登入方式 |
+
+`ev.User`、`ev.TokenType` 只有登入成功／被拒的兩種事件才有值。`AuditSessionClosed` 的使用者與加密原則要讀 `ev.Session.User`、`ev.Session.SecurityPolicyURI`，事件本身的 `User`、`TokenType`、`SecurityPolicyURI` 是空的。
+
+回呼在處理該事件的 goroutine 裡同步呼叫、不持有鎖（可以在裡面呼叫 `CloseSession` 等方法），請盡快返回；panic 會被攔下並記錄。
 
 ## 目錄
 

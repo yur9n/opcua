@@ -22,17 +22,18 @@ var ErrRestartRequired = errors.New("server: option cannot change while the serv
 // These can change: the security policies and modes (EnableSecurity), the
 // user token types (EnableAuthMode), AnonymousReadOnly, LenientWriteTypes,
 // the authenticators, TrustStore, UserTrustStore, RequireTrustStore,
-// SetLimits, HelloTimeout and SetLogger. The certificate and private key,
-// ApplicationURI, endpoints, ListenAddress, MaxMessageSize and the names
-// and version in BuildInfo cannot; Reconfigure returns an error wrapping
-// ErrRestartRequired and changes nothing if they differ, and the
-// application has to Close the server and start a new one.
+// SetLimits, HelloTimeout, SetLogger and AuditHook. The certificate and
+// private key, ApplicationURI, endpoints, ListenAddress, MaxMessageSize
+// and the names and version in BuildInfo cannot; Reconfigure returns an
+// error wrapping ErrRestartRequired and changes nothing if they differ,
+// and the application has to Close the server and start a new one.
 //
 // When the server runs, the new options are checked as Start checks them,
 // the endpoints GetEndpoints returns are rebuilt, and sessions that the new
 // options no longer allow are closed: those on a security policy and mode
-// that is no longer enabled (their secure channel is closed too) and those
-// whose user token type is no longer enabled.
+// that is no longer enabled (AuditSessionClosed with
+// Bad_SecurityPolicyRejected; their secure channel is closed too) and those
+// whose user token type is no longer enabled (Bad_IdentityTokenRejected).
 // A secure channel without a session whose policy was disabled stays open,
 // but cannot create or activate a session any more.
 //
@@ -69,9 +70,9 @@ func (s *Server) Reconfigure(opts ...Option) error {
 		s.logWarn("no trust store configured: every client certificate is accepted; use server.TrustStore")
 	}
 	s.initEndpoints()
-	// Sessions are closed without reconfMu held, so that code that runs
-	// when a session closes may call Reconfigure. They are checked against
-	// the options current then, which a later Reconfigure may have replaced.
+	// Sessions are closed without reconfMu held: closing reports to the
+	// AuditHook, which may call Reconfigure. They are checked against the
+	// options current then, which a later Reconfigure may have replaced.
 	s.reconfMu.Unlock()
 	s.closeDisallowedSessions(s.conf())
 	return nil
@@ -117,20 +118,20 @@ func (s *Server) closeDisallowedSessions(cfg *serverConfig) {
 		switch {
 		case !cfg.securityEnabled(policy, mode):
 			s.logInfo("session %s closed: %s/%s is no longer enabled", sess.id, policy, mode)
-			s.sessions.close(sess, true)
+			s.sessions.closeAudited(sess, true, ua.StatusBadSecurityPolicyRejected)
 			if policy != ua.SecurityPolicyURINone {
 				s.cb.closeChannel(channelID)
 			}
 		case activated && !cfg.authEnabled(tokenType(who)):
 			s.logInfo("session %s closed: user token type %s is no longer enabled", sess.id, tokenType(who))
-			s.sessions.close(sess, true)
+			s.sessions.closeAudited(sess, true, ua.StatusBadIdentityTokenRejected)
 		}
 	}
 }
 
 // activationAllowed checks an activation that just completed against cfg:
 // the channel's policy and mode and the user's token type must still be
-// enabled. It returns the status to refuse the activation with, or Good.
+// enabled. It returns the status to close the session with, or Good.
 func (s *Server) activationAllowed(cfg *serverConfig, sc *uasc.SecureChannel, who *Identity) ua.StatusCode {
 	switch {
 	case !cfg.securityEnabled(sc.SecurityPolicyURI(), sc.SecurityMode()):

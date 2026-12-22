@@ -50,6 +50,7 @@ type serverConfig struct {
 	limits         Limits
 
 	logger Logger
+	audit  func(AuditEvent)
 }
 
 type security struct {

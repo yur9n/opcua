@@ -191,9 +191,31 @@ if errors.Is(err, server.ErrRestartRequired) {
 }
 ```
 
-- Can change: security policies and modes, user token types, `AnonymousReadOnly`, `LenientWriteTypes`, the authenticators, trust stores, `RequireTrustStore`, limits, `HelloTimeout`, the logger.
-- At once: `GetEndpoints` returns the new endpoints; sessions on a policy or user token type that is no longer enabled are closed.
+- Can change: security policies and modes, user token types, `AnonymousReadOnly`, `LenientWriteTypes`, the authenticators, trust stores, `RequireTrustStore`, limits, `HelloTimeout`, the logger, `AuditHook`.
+- At once: `GetEndpoints` returns the new endpoints; sessions on a policy or user token type that is no longer enabled are closed (audit event `AuditSessionClosed` with `Bad_SecurityPolicyRejected` / `Bad_IdentityTokenRejected`).
 - From the next request on: a new authenticator or trust store checks later logins and connections only; a lower limit does not remove the sessions, subscriptions and monitored items that exist, it refuses new ones.
+
+## Audit events
+
+`server.AuditHook` gives the application the connection and login events for an audit log, with the client's address, certificate and the reason:
+
+```go
+server.AuditHook(func(ev server.AuditEvent) {
+	slog.Info("opcua audit", "type", ev.Type, "addr", ev.ClientAddr, "user", ev.User,
+		"session", ev.Session.ID, "status", ev.Status, "err", ev.Err)
+}),
+```
+
+| Event | When |
+|---|---|
+| `AuditChannelRejected` | A secure channel was refused: client certificate not trusted, key too short, policy not offered, ...; also a connection that fails before the channel is open (e.g. reset by the client after Hello, `Bad_TcpInternalError`); see `Err` for the cause |
+| `AuditSessionCreated` / `AuditSessionRejected` | CreateSession succeeded / was refused (e.g. `MaxSessions` reached, certificate does not match the ApplicationUri) |
+| `AuditSessionActivated` / `AuditActivationRejected` | Login succeeded / was refused (wrong password, token type not enabled, bad signature); `User` and `TokenType` say who tried |
+| `AuditSessionClosed` | A session ended; `Status`: Good = the client closed it, `Bad_Timeout` = timed out, `Bad_SessionNotActivated` = not logged in within `Limits.ActivationTimeout` (default 30 s), `Bad_SessionClosed` = the application called `CloseSession` / `CloseSessionsWithCertificate`, `Bad_Shutdown` = the server was closed, `Bad_SecurityPolicyRejected` / `Bad_IdentityTokenRejected` = `Reconfigure` disabled its security policy / user token type |
+
+`ev.User` and `ev.TokenType` are set only for the two login events. For `AuditSessionClosed`, read the user and security policy from `ev.Session.User` and `ev.Session.SecurityPolicyURI`; the event's own `User`, `TokenType` and `SecurityPolicyURI` are empty.
+
+The hook is called synchronously from the goroutine that handles the event, without locks held (it may call methods such as `CloseSession`); return quickly. A panic in it is recovered and logged.
 
 ## Layout
 

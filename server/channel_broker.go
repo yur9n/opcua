@@ -121,6 +121,7 @@ func (c *channelBroker) serve(ctx context.Context, conn *uacp.Conn, localCert []
 		c.srv.logDebug("secure channel %d closed", channelID)
 	}()
 
+	opened := false
 	for ctx.Err() == nil {
 		msg := receiveSafe(ctx, sc)
 		switch {
@@ -130,10 +131,23 @@ func (c *channelBroker) serve(ctx context.Context, conn *uacp.Conn, localCert []
 			continue
 		case msg.Err != nil:
 			c.srv.logDebug("secure channel %d: %s", channelID, msg.Err)
+			if !opened && ctx.Err() == nil {
+				ev := AuditEvent{
+					Type: AuditChannelRejected, ClientAddr: remoteAddr(sc),
+					SecurityPolicyURI: sc.SecurityPolicyURI(), ClientCertificate: leafOf(sc.RemoteCertificate()),
+					Status: errorStatus(msg.Err), Err: msg.Err,
+				}
+				if ev.Status == ua.StatusBadSecurityPolicyRejected {
+					// The channel never took the policy it was refused.
+					ev.SecurityPolicyURI = ""
+				}
+				c.srv.audit(ev)
+			}
 			// Tell the client why before closing (OPC 10000-6 §7.1.3).
 			conn.SendError(errorStatus(msg.Err))
 			return
 		}
+		opened = true
 		req := msg.Request()
 		if req == nil {
 			// OpenSecureChannel is answered inside uasc.

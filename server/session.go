@@ -239,10 +239,27 @@ func (m *sessionManager) count() int {
 	return len(m.byToken)
 }
 
+// closeAudited closes a session and reports AuditSessionClosed with the
+// reason, if it was still open.
+func (m *sessionManager) closeAudited(s *Session, deleteSubs bool, reason ua.StatusCode) {
+	var info SessionInfo
+	if m.srv.conf().audit != nil {
+		info = m.srv.sessionInfo(s)
+	}
+	if m.close(s, deleteSubs) {
+		var cert []byte
+		if m.srv.conf().audit != nil {
+			cert = s.clientCert
+		}
+		m.srv.audit(AuditEvent{Type: AuditSessionClosed, Session: info, ClientCertificate: cert, Status: reason})
+	}
+}
+
 // close removes a session and, if deleteSubs, its subscriptions. A
 // session's subscriptions are otherwise kept until their lifetime ends so
-// that another session can transfer them.
-func (m *sessionManager) close(s *Session, deleteSubs bool) {
+// that another session can transfer them. It reports whether the session
+// was open.
+func (m *sessionManager) close(s *Session, deleteSubs bool) bool {
 	m.mu.Lock()
 	delete(m.byToken, tokenKey(s.authToken))
 	delete(m.byID, s.id.String())
@@ -253,7 +270,7 @@ func (m *sessionManager) close(s *Session, deleteSubs bool) {
 	s.closed = true
 	s.mu.Unlock()
 	if already {
-		return
+		return false
 	}
 	s.pub.closeAll(ua.StatusBadSessionClosed)
 	if deleteSubs {
@@ -261,6 +278,7 @@ func (m *sessionManager) close(s *Session, deleteSubs bool) {
 	} else {
 		m.srv.subs.orphan(s)
 	}
+	return true
 }
 
 // run closes sessions whose timeout passed without a request
@@ -281,12 +299,12 @@ func (m *sessionManager) run() {
 				s.mu.Unlock()
 				if pending {
 					m.srv.logInfo("session %s from %s was not activated in time", s.id, s.remoteAddr)
-					m.close(s, true)
+					m.closeAudited(s, true, ua.StatusBadSessionNotActivated)
 					continue
 				}
 				if idle > s.timeout {
 					m.srv.logInfo("session %s timed out after %v", s.id, s.timeout)
-					m.close(s, true)
+					m.closeAudited(s, true, ua.StatusBadTimeout)
 					continue
 				}
 				s.pub.expire(now)
@@ -298,7 +316,7 @@ func (m *sessionManager) run() {
 func (m *sessionManager) stop() {
 	m.stopOnce.Do(func() { close(m.closeCh) })
 	for _, s := range m.list() {
-		m.close(s, true)
+		m.closeAudited(s, true, ua.StatusBadShutdown)
 	}
 }
 

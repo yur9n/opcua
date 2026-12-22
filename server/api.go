@@ -536,7 +536,7 @@ func (s *Server) CloseSessionsWithCertificate(thumbprint string) int {
 	n := 0
 	for _, sess := range s.sessions.list() {
 		if strings.EqualFold(sess.clientThumb, thumbprint) {
-			s.sessions.close(sess, true)
+			s.sessions.closeAudited(sess, true, ua.StatusBadSessionClosed)
 			n++
 		}
 	}
@@ -548,7 +548,7 @@ func (s *Server) CloseSessionsWithCertificate(thumbprint string) int {
 func (s *Server) CloseSession(id string) error {
 	for _, sess := range s.sessions.list() {
 		if sess.id.String() == id {
-			s.sessions.close(sess, true)
+			s.sessions.closeAudited(sess, true, ua.StatusBadSessionClosed)
 			return nil
 		}
 	}

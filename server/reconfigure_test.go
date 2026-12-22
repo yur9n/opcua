@@ -204,11 +204,13 @@ func TestReconfigureBeforeStart(t *testing.T) {
 // the session activated and closes it, or the activation sees the new
 // options.
 func TestReconfigureDuringActivation(t *testing.T) {
+	log := &auditLog{}
 	cert, key := testCert(t, "urn:test:server")
 	port := freePort(t)
 	entered, release := make(chan struct{}, 1), make(chan struct{})
 	base := []server.Option{
 		server.Certificate(cert), server.PrivateKey(key), server.EndPoint("127.0.0.1", port),
+		server.AuditHook(log.hook),
 		server.EnableSecurity("None", ua.MessageSecurityModeNone),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
 		server.UserNameAuthenticator(func(ctx context.Context, user, pass string) (*server.Identity, error) {
@@ -244,6 +246,9 @@ func TestReconfigureDuringActivation(t *testing.T) {
 	for _, s := range srv.Stats().Sessions {
 		require.False(t, s.Activated && s.User == "admin", "an activated admin session is left: %+v", s)
 	}
+	ev := log.wait(t, server.AuditActivationRejected)
+	require.Equal(t, ua.StatusBadIdentityTokenRejected, ev.Status)
+	require.Equal(t, ua.StatusBadIdentityTokenRejected, log.wait(t, server.AuditSessionClosed).Status)
 }
 
 // withLimits returns options that allow None and every login, with l.

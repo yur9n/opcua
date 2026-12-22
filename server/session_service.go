@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/binary"
+	"errors"
 	"net"
 	"net/url"
 	"strings"
@@ -99,8 +100,13 @@ func (s *Server) endpointsFor(u string) []*ua.EndpointDescription {
 var testHookCreateSession func()
 
 // https://reference.opcfoundation.org/Core/Part4/v105/docs/5.6.2
-func (s *Server) createSession(ctx context.Context, r *Request) (ua.Response, error) {
+func (s *Server) createSession(ctx context.Context, r *Request) (resp ua.Response, err error) {
 	req := r.Body.(*ua.CreateSessionRequest)
+	defer func() {
+		if err != nil {
+			s.auditSessionRejected(r.SC, req, err)
+		}
+	}()
 	if !s.channelSecurityAllowed(r.SC.SecurityPolicyURI(), r.SC.SecurityMode()) {
 		return nil, ua.StatusBadSecurityPolicyRejected
 	}
@@ -151,6 +157,7 @@ func (s *Server) createSession(ctx context.Context, r *Request) (ua.Response, er
 		s.sessions.close(sess, true)
 		return nil, ua.StatusBadSecurityChecksFailed
 	}
+	s.auditSession(AuditSessionCreated, sess, r.SC, ua.StatusOK, nil)
 
 	return &ua.CreateSessionResponse{
 		ResponseHeader:        okHeader(req),
@@ -162,6 +169,39 @@ func (s *Server) createSession(ctx context.Context, r *Request) (ua.Response, er
 		ServerEndpoints:       s.endpointsFor(req.EndpointURL),
 		ServerSignature:       &ua.SignatureData{Signature: sig, Algorithm: alg},
 	}, nil
+}
+
+// auditSessionRejected reports a refused CreateSession request.
+func (s *Server) auditSessionRejected(sc *uasc.SecureChannel, req *ua.CreateSessionRequest, err error) {
+	if s.conf().audit == nil {
+		return
+	}
+	info := SessionInfo{Name: req.SessionName, ClientAddr: remoteAddr(sc)}
+	if d := req.ClientDescription; d != nil {
+		info.ClientURI = d.ApplicationURI
+		if d.ApplicationName != nil {
+			info.ClientName = d.ApplicationName.Text
+		}
+	}
+	// The channel certificate is proven by the client's key; the one in
+	// the request is only what the client claims.
+	cert := leafOf(sc.RemoteCertificate())
+	if cert == nil {
+		cert = leafOf(req.ClientCertificate)
+	}
+	s.audit(AuditEvent{
+		Type: AuditSessionRejected, Session: info, SecurityPolicyURI: sc.SecurityPolicyURI(),
+		ClientCertificate: cert, Status: statusOf(err), Err: err,
+	})
+}
+
+// statusOf returns the status code err carries, or Bad_InternalError.
+func statusOf(err error) ua.StatusCode {
+	var sc ua.StatusCode
+	if errors.As(err, &sc) {
+		return sc
+	}
+	return ua.StatusBadInternalError
 }
 
 // checkClient applies the checks of OPC 10000-4 §5.6.2 to a secured
@@ -191,10 +231,20 @@ func (s *Server) checkClient(sc *uasc.SecureChannel, req *ua.CreateSessionReques
 }
 
 // https://reference.opcfoundation.org/Core/Part4/v105/docs/5.6.3
-func (s *Server) activateSession(ctx context.Context, r *Request) (ua.Response, error) {
+func (s *Server) activateSession(ctx context.Context, r *Request) (resp ua.Response, err error) {
 	req := r.Body.(*ua.ActivateSessionRequest)
 	sess := r.Session
 	sc := r.SC
+	defer func() {
+		if err != nil && s.conf().audit != nil {
+			tt, user := tokenUser(req.UserIdentityToken)
+			s.audit(AuditEvent{
+				Type: AuditActivationRejected, ClientAddr: remoteAddr(sc), Session: s.sessionInfo(sess),
+				SecurityPolicyURI: sc.SecurityPolicyURI(), ClientCertificate: sess.clientCert,
+				User: user, TokenType: tt, Status: statusOf(err), Err: err,
+			})
+		}
+	}()
 
 	sess.mu.Lock()
 	closed, channelID, nonce := sess.closed, sess.channelID, sess.serverNonce
@@ -252,8 +302,15 @@ func (s *Server) activateSession(ctx context.Context, r *Request) (ua.Response, 
 	// Reconfigure sees this session activated or this check sees the new
 	// options.
 	if st := s.activationAllowed(s.conf(), sc, who); st != ua.StatusOK {
-		s.sessions.close(sess, true)
+		s.sessions.closeAudited(sess, true, st)
 		return nil, st
+	}
+	if s.conf().audit != nil {
+		info := s.sessionInfo(sess)
+		s.audit(AuditEvent{
+			Type: AuditSessionActivated, ClientAddr: remoteAddr(sc), Session: info, SecurityPolicyURI: sc.SecurityPolicyURI(),
+			ClientCertificate: sess.clientCert, User: info.User, TokenType: who.TokenType,
+		})
 	}
 
 	return &ua.ActivateSessionResponse{
@@ -410,7 +467,7 @@ func (s *Server) decryptPassword(policy string, t *ua.UserNameIdentityToken, ser
 // https://reference.opcfoundation.org/Core/Part4/v105/docs/5.6.4
 func (s *Server) closeSession(ctx context.Context, r *Request) (ua.Response, error) {
 	req := r.Body.(*ua.CloseSessionRequest)
-	s.sessions.close(r.Session, req.DeleteSubscriptions)
+	s.sessions.closeAudited(r.Session, req.DeleteSubscriptions, ua.StatusOK)
 	return &ua.CloseSessionResponse{ResponseHeader: okHeader(req)}, nil
 }
 
