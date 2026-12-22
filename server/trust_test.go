@@ -113,3 +113,37 @@ func TestCreateSessionChecksApplicationURI(t *testing.T) {
 	require.ErrorIs(t, connectAs(t, ep, srvCert, cliCert, cliKey, "urn:test:someone-else"),
 		ua.StatusBadCertificateURIInvalid)
 }
+
+// RequireTrustStore makes Start refuse a configuration that would accept
+// every client certificate.
+func TestRequireTrustStore(t *testing.T) {
+	cert, key := testCert(t, "urn:test:server")
+	base := func(extra ...server.Option) []server.Option {
+		return append([]server.Option{
+			server.Certificate(cert), server.PrivateKey(key),
+			server.EndPoint("127.0.0.1", freePort(t)),
+			server.EnableAuthMode(ua.UserTokenTypeAnonymous),
+			server.RequireTrustStore(true),
+		}, extra...)
+	}
+	start := func(opts ...server.Option) error {
+		srv := server.New(opts...)
+		err := srv.Start(context.Background())
+		_ = srv.Close()
+		return err
+	}
+
+	err := start(base(server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt))...)
+	require.ErrorContains(t, err, "TrustStore")
+
+	err = start(base(server.EnableSecurity("None", ua.MessageSecurityModeNone), server.EnableAuthMode(ua.UserTokenTypeCertificate))...)
+	require.ErrorContains(t, err, "Certificate user tokens")
+
+	store, err := certs.Open(t.TempDir(), certs.Options{})
+	require.NoError(t, err)
+	require.NoError(t, start(base(server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
+		server.EnableAuthMode(ua.UserTokenTypeCertificate), server.TrustStore(store))...))
+
+	// Only None, no certificates involved: nothing to require.
+	require.NoError(t, start(base(server.EnableSecurity("None", ua.MessageSecurityModeNone))...))
+}

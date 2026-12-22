@@ -37,6 +37,7 @@ srv := server.New(
 	server.EnableAuthMode(ua.UserTokenTypeUserName),
 	server.UserNameAuthenticator(func(ctx context.Context, user, pass string) (*server.Identity, error) { ... }),
 	server.TrustStore(store),
+	server.RequireTrustStore(true), // 忘了設 TrustStore 時 Start 失敗，而不是接受所有憑證
 )
 
 ns := srv.AddNamespace("urn:host:app:points") // 第一個自訂命名空間固定是 ns=2
@@ -188,7 +189,7 @@ if errors.Is(err, server.ErrRestartRequired) {
 }
 ```
 
-- 可以改：加密原則與模式、登入方式、`AnonymousReadOnly`、`LenientWriteTypes`、驗證函式、信任清單、上限、`HelloTimeout`、記錄器。
+- 可以改：加密原則與模式、登入方式、`AnonymousReadOnly`、`LenientWriteTypes`、驗證函式、信任清單、`RequireTrustStore`、上限、`HelloTimeout`、記錄器。
 - 立即生效：`GetEndpoints` 回報新的端點；用到已關閉的加密原則或登入方式的工作階段會被關掉。
 - 從下一個請求開始生效：新的驗證函式、信任清單只檢查之後的登入與連線；上限調低不會刪掉已經存在的工作階段、訂閱與監控項目，只拒絕新的。
 

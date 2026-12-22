@@ -15,6 +15,7 @@
 - 伺服器：`Server.CloseSessionsWithCertificate(thumbprint)` 關掉使用某張用戶端憑證的所有工作階段（`certs.Store.Untrust` 之後用）；`SessionInfo` 增加 `ClientCertThumbprint`（與 `certs.Thumbprint` 同格式）。之前只能用 ApplicationUri 比對 `ClientURI`，不同憑證可能同一個 URI。
 - 伺服器：`Stats.MonitoredItems` 回報整台伺服器目前的監控項目數；ServerCapabilities 的 MaxMonitoredItems、MaxMonitoredItemsPerSubscription 回報設定的上限（之前沒有值）。
 - 伺服器：`Server.Reconfigure(opts...)` 不重建伺服器就換掉加密原則、登入方式、驗證函式、信任清單、上限等選項；用到已關閉的加密原則或登入方式的工作階段會被關掉，其他連線不受影響。憑證、端點等需要重建的選項回 `ErrRestartRequired`。ServerCapabilities 的上限值改為讀取時取目前設定。
+- 伺服器：`server.RequireTrustStore(true)`——開了 None 以外的加密原則卻沒設 `TrustStore`（或開了憑證登入卻沒有可驗證使用者憑證的信任清單）時，`Start` 直接失敗，而不是只記一行警告、接受所有用戶端憑證。預設不變（false）。
 
 ## v0.2.5（2026-12-22）
 

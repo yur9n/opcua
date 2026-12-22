@@ -21,10 +21,10 @@ var ErrRestartRequired = errors.New("server: option cannot change while the serv
 //
 // These can change: the security policies and modes (EnableSecurity), the
 // user token types (EnableAuthMode), AnonymousReadOnly, LenientWriteTypes,
-// the authenticators, TrustStore, UserTrustStore, SetLimits, HelloTimeout
-// and SetLogger. The certificate and private key, ApplicationURI,
-// endpoints, ListenAddress, MaxMessageSize and the names and version in
-// BuildInfo cannot; Reconfigure returns an error wrapping
+// the authenticators, TrustStore, UserTrustStore, RequireTrustStore,
+// SetLimits, HelloTimeout and SetLogger. The certificate and private key,
+// ApplicationURI, endpoints, ListenAddress, MaxMessageSize and the names
+// and version in BuildInfo cannot; Reconfigure returns an error wrapping
 // ErrRestartRequired and changes nothing if they differ, and the
 // application has to Close the server and start a new one.
 //

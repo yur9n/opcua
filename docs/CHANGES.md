@@ -167,3 +167,4 @@
 - **依憑證關閉工作階段**（`server`）：`SessionInfo.ClientCertThumbprint`、`Server.CloseSessionsWithCertificate`。`certCloseGen` 計數讓同時進行、已通過信任檢查但還沒列入清單的 CreateSession 再檢查一次信任清單。
 - **監控項目總數與上限的回報**（`server`）：`Stats.MonitoredItems`（讀 `subscriptionManager.items`）；ServerCapabilities 的 MaxMonitoredItems、MaxMonitoredItemsPerSubscription。
 - **`Server.Reconfigure`**（`server`）：設定改存 `atomic.Pointer[serverConfig]`，所有讀取點改經 `conf()`；不可在執行中更改的選項回 `ErrRestartRequired`；執行中時重建端點、關閉不再允許的工作階段（含其加密通道）；CreateSession／ActivateSession 拒絕原則已關閉的通道；ServerCapabilities 的上限改為讀取時取值；通道憑證驗證改用目前的信任清單。
+- **`RequireTrustStore`**（`server`）：開了 None 以外的原則卻沒有 `TrustStore`（或開了憑證登入卻沒有信任清單）時 `Start` 失敗，預設不變。

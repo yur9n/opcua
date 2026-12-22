@@ -281,6 +281,10 @@ func (c *serverConfig) check() error {
 		return fmt.Errorf("no user authentication enabled; call EnableAuthMode")
 	case c.securedPolicyEnabled() && (c.privateKey == nil || len(c.certificate) == 0):
 		return fmt.Errorf("secured policies need Certificate and PrivateKey")
+	case c.requireTrustStore && c.trustStore == nil && c.securedPolicyEnabled():
+		return fmt.Errorf("secured policies are enabled without a TrustStore and RequireTrustStore is set")
+	case c.requireTrustStore && c.trustStore == nil && c.userTrustStore == nil && c.authEnabled(ua.UserTokenTypeCertificate):
+		return fmt.Errorf("Certificate user tokens are enabled without a UserTrustStore or TrustStore and RequireTrustStore is set")
 	}
 	return nil
 }

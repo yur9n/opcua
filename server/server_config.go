@@ -41,8 +41,9 @@ type serverConfig struct {
 	authUser func(ctx context.Context, user, password string) (*Identity, error)
 	authCert func(ctx context.Context, cert *x509.Certificate) (*Identity, error)
 
-	trustStore     *certs.Store
-	userTrustStore *certs.Store
+	trustStore        *certs.Store
+	userTrustStore    *certs.Store
+	requireTrustStore bool
 
 	helloTimeout   time.Duration
 	maxMessageSize uint32
@@ -272,6 +273,17 @@ func CertificateAuthenticator(f func(ctx context.Context, cert *x509.Certificate
 // client certificate is accepted.
 func TrustStore(store *certs.Store) Option {
 	return func(s *serverConfig) { s.trustStore = store }
+}
+
+// RequireTrustStore makes Start fail, instead of only logging a warning,
+// when client certificates would be accepted without validation: a
+// security policy other than None is enabled without a TrustStore, or
+// Certificate user tokens are enabled without a UserTrustStore or
+// TrustStore. Use it so that a configuration mistake cannot let every
+// client in. The default is false, which keeps accepting any certificate
+// when no store is set.
+func RequireTrustStore(require bool) Option {
+	return func(s *serverConfig) { s.requireTrustStore = require }
 }
 
 // UserTrustStore validates user certificates of X509 identity tokens.

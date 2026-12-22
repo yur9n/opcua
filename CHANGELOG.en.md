@@ -15,6 +15,7 @@ Every difference from the gopcua base is listed in [docs/CHANGES.md](docs/CHANGE
 - Server: `Server.CloseSessionsWithCertificate(thumbprint)` closes every session using a client certificate (for use after `certs.Store.Untrust`), and `SessionInfo` has `ClientCertThumbprint` (in the format of `certs.Thumbprint`). Before, the only way was to match the ApplicationUri against `ClientURI`, which several certificates can share.
 - Server: `Stats.MonitoredItems` reports the number of monitored items of the whole server, and the MaxMonitoredItems and MaxMonitoredItemsPerSubscription server capabilities the configured limits (they had no value).
 - Server: `Server.Reconfigure(opts...)` replaces the security policies, user token types, authenticators, trust stores, limits and other options without a new server; sessions on a policy or token type that is no longer enabled are closed, other connections are not affected. Options that need a new server, such as the certificate or endpoints, return `ErrRestartRequired`. The limits in ServerCapabilities are now read from the current options.
+- Server: `server.RequireTrustStore(true)` makes `Start` fail when a security policy other than None is enabled without a `TrustStore` (or Certificate user tokens without a store to validate them), instead of logging a warning and accepting every client certificate. The default (false) is unchanged.
 
 ## v0.2.5 (2026-12-22)
 

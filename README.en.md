@@ -37,6 +37,7 @@ srv := server.New(
 	server.EnableAuthMode(ua.UserTokenTypeUserName),
 	server.UserNameAuthenticator(func(ctx context.Context, user, pass string) (*server.Identity, error) { ... }),
 	server.TrustStore(store),
+	server.RequireTrustStore(true), // Start fails, rather than accepting every certificate, if TrustStore is missing
 )
 
 ns := srv.AddNamespace("urn:host:app:points") // the first custom namespace is always ns=2
@@ -188,7 +189,7 @@ if errors.Is(err, server.ErrRestartRequired) {
 }
 ```
 
-- Can change: security policies and modes, user token types, `AnonymousReadOnly`, `LenientWriteTypes`, the authenticators, trust stores, limits, `HelloTimeout`, the logger.
+- Can change: security policies and modes, user token types, `AnonymousReadOnly`, `LenientWriteTypes`, the authenticators, trust stores, `RequireTrustStore`, limits, `HelloTimeout`, the logger.
 - At once: `GetEndpoints` returns the new endpoints; sessions on a policy or user token type that is no longer enabled are closed.
 - From the next request on: a new authenticator or trust store checks later logins and connections only; a lower limit does not remove the sessions, subscriptions and monitored items that exist, it refuses new ones.
 
