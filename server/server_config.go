@@ -321,7 +321,7 @@ func HelloTimeout(d time.Duration) Option {
 // gopcua recreating all monitored items of a large subscription in one
 // CreateMonitoredItems after a reconnect. A secure channel may hold up to
 // 64 unfinished messages, so this also bounds the memory one connection
-// can take.
+// can take. It cannot be changed by Reconfigure.
 func MaxMessageSize(bytes uint32) Option {
 	return func(s *serverConfig) { s.maxMessageSize = bytes }
 }

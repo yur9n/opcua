@@ -159,7 +159,7 @@ func (s *Server) call(ctx context.Context, who *Identity, c *ua.CallMethodReques
 		return &ua.CallMethodResult{StatusCode: st, InputArgumentResults: argResults}
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, s.cfg.limits.WriteTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.conf().limits.WriteTimeout)
 	defer cancel()
 	type out struct {
 		vals []*ua.Variant

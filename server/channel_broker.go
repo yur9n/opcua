@@ -52,7 +52,7 @@ func newChannelBroker(srv *Server) *channelBroker {
 func (c *channelBroker) admit() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.open >= c.srv.cfg.limits.MaxConnections {
+	if c.open >= c.srv.conf().limits.MaxConnections {
 		return false
 	}
 	c.open++
@@ -104,7 +104,7 @@ func (c *channelBroker) serve(ctx context.Context, conn *uacp.Conn, localCert []
 	c.mu.Unlock()
 
 	ctx, cancel := context.WithCancel(ctx)
-	sem := make(chan struct{}, c.srv.cfg.limits.RequestsPerChannel)
+	sem := make(chan struct{}, c.srv.conf().limits.RequestsPerChannel)
 	var wg sync.WaitGroup
 	defer func() {
 		cancel()
@@ -172,6 +172,16 @@ func receiveSafe(ctx context.Context, sc *uasc.SecureChannel) (msg *uasc.Message
 		}
 	}()
 	return sc.Receive(ctx)
+}
+
+// closeChannel closes the connection of a secure channel, if it is open.
+func (c *channelBroker) closeChannel(id uint32) {
+	c.mu.Lock()
+	conn := c.conns[id]
+	c.mu.Unlock()
+	if conn != nil {
+		_ = conn.Close()
+	}
 }
 
 // Close closes all connections.

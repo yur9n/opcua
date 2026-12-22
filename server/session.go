@@ -144,7 +144,7 @@ func randomBytes(n int) []byte {
 func (m *sessionManager) create(sc *uasc.SecureChannel, name string, timeout time.Duration) (*Session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if len(m.byToken) >= m.srv.cfg.limits.MaxSessions {
+	if len(m.byToken) >= m.srv.conf().limits.MaxSessions {
 		return nil, ua.StatusBadTooManySessions
 	}
 	s := &Session{
@@ -167,7 +167,7 @@ func (m *sessionManager) create(sc *uasc.SecureChannel, name string, timeout tim
 		historyCPs:   make(map[string]*historyCP),
 	}
 	s.clientThumb = thumbprint(s.clientCert)
-	s.pub.init(m.srv.cfg.limits.MaxPublishRequestsPerSession)
+	s.pub.init(m.srv.conf().limits.MaxPublishRequestsPerSession)
 	m.byToken[tokenKey(s.authToken)] = s
 	m.byID[s.id.String()] = s
 	return s, nil
@@ -277,7 +277,7 @@ func (m *sessionManager) run() {
 			for _, s := range m.list() {
 				s.mu.Lock()
 				idle := now.Sub(s.lastActivity)
-				pending := !s.activated && now.Sub(s.created) > m.srv.cfg.limits.ActivationTimeout
+				pending := !s.activated && now.Sub(s.created) > m.srv.conf().limits.ActivationTimeout
 				s.mu.Unlock()
 				if pending {
 					m.srv.logInfo("session %s from %s was not activated in time", s.id, s.remoteAddr)

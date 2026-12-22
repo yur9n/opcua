@@ -171,6 +171,27 @@ _ = store.Untrust(thumb)
 srv.CloseSessionsWithCertificate(thumb) // 新的 CreateSession 會再查信任清單而被拒
 ```
 
+## 不重新啟動就改設定
+
+`srv.Reconfigure(opts...)` 換掉執行中伺服器的選項，不必 `Close` 再重建（重建會讓所有用戶端斷線幾秒）。傳入**完整**的選項清單（和給 `New` 的一樣），沒列到的回到預設值：
+
+```go
+err := srv.Reconfigure(
+	server.Certificate(cert), server.PrivateKey(key), server.EndPoint("192.168.1.10", 4840),
+	server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt), // 拿掉了 None
+	server.EnableAuthMode(ua.UserTokenTypeUserName),                              // 拿掉了匿名
+	server.UserNameAuthenticator(auth), server.TrustStore(store),
+	server.SetLimits(server.Limits{MaxSessions: 20}),
+)
+if errors.Is(err, server.ErrRestartRequired) {
+	// 憑證、金鑰、ApplicationURI、端點、監聽位址、BuildInfo 名稱、MaxMessageSize 要重建伺服器才能改
+}
+```
+
+- 可以改：加密原則與模式、登入方式、`AnonymousReadOnly`、`LenientWriteTypes`、驗證函式、信任清單、上限、`HelloTimeout`、記錄器。
+- 立即生效：`GetEndpoints` 回報新的端點；用到已關閉的加密原則或登入方式的工作階段會被關掉。
+- 從下一個請求開始生效：新的驗證函式、信任清單只檢查之後的登入與連線；上限調低不會刪掉已經存在的工作階段、訂閱與監控項目，只拒絕新的。
+
 ## 目錄
 
 | 路徑 | 內容 |

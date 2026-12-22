@@ -40,10 +40,10 @@ func (s *Server) initServerObject() {
 			CurrentTime: time.Now(),
 			State:       state,
 			BuildInfo: &ua.BuildInfo{
-				ProductURI:       s.cfg.productURI,
-				ManufacturerName: s.cfg.manufacturerName,
-				ProductName:      s.cfg.productName,
-				SoftwareVersion:  s.cfg.softwareVersion,
+				ProductURI:       s.conf().productURI,
+				ManufacturerName: s.conf().manufacturerName,
+				ProductName:      s.conf().productName,
+				SoftwareVersion:  s.conf().softwareVersion,
 			},
 			ShutdownReason: ua.NewLocalizedText(""),
 		}
@@ -54,34 +54,35 @@ func (s *Server) initServerObject() {
 	dyn(id.Server_ServerStatus_CurrentTime, func() any { return time.Now() })
 	dyn(id.Server_ServerStatus_State, func() any { return int32(status().State) })
 	dyn(id.Server_ServerStatus_BuildInfo, func() any { return ua.NewExtensionObject(status().BuildInfo) })
-	fixed(id.Server_ServerStatus_BuildInfo_ProductURI, s.cfg.productURI)
-	fixed(id.Server_ServerStatus_BuildInfo_ManufacturerName, s.cfg.manufacturerName)
-	fixed(id.Server_ServerStatus_BuildInfo_ProductName, s.cfg.productName)
-	fixed(id.Server_ServerStatus_BuildInfo_SoftwareVersion, s.cfg.softwareVersion)
+	fixed(id.Server_ServerStatus_BuildInfo_ProductURI, s.conf().productURI)
+	fixed(id.Server_ServerStatus_BuildInfo_ManufacturerName, s.conf().manufacturerName)
+	fixed(id.Server_ServerStatus_BuildInfo_ProductName, s.conf().productName)
+	fixed(id.Server_ServerStatus_BuildInfo_SoftwareVersion, s.conf().softwareVersion)
 	fixed(id.Server_ServerStatus_BuildInfo_BuildNumber, "")
 	fixed(id.Server_ServerStatus_BuildInfo_BuildDate, time.Time{})
 	fixed(id.Server_ServerStatus_SecondsTillShutdown, uint32(0))
 	dyn(id.Server_ServerStatus_ShutdownReason, func() any { return ua.NewLocalizedText("") })
 
 	dyn(id.Server_NamespaceArray, func() any { return s.space.NamespaceArray() })
-	dyn(id.Server_ServerArray, func() any { return []string{s.cfg.applicationURI} })
+	dyn(id.Server_ServerArray, func() any { return []string{s.conf().applicationURI} })
 	fixed(id.Server_ServiceLevel, uint8(255))
 	fixed(id.Server_Auditing, false)
 	fixed(id.Server_ServerDiagnostics_EnabledFlag, false)
 
-	lim := s.cfg.limits
-	maxNodes := uint32(lim.MaxNodesPerRequest)
+	// The limits are read when asked for, as Reconfigure may change them.
+	lim := func() Limits { return s.conf().limits }
+	maxNodes := func() any { return uint32(lim().MaxNodesPerRequest) }
 	// 0 means no limit (OPC 10000-5 §6.3.2).
-	fixed(id.Server_ServerCapabilities_MaxMonitoredItems, uint32(max(lim.MaxMonitoredItems, 0)))
-	fixed(id.Server_ServerCapabilities_MaxMonitoredItemsPerSubscription, uint32(lim.MaxMonitoredItemsPerSubscription))
+	dyn(id.Server_ServerCapabilities_MaxMonitoredItems, func() any { return uint32(max(lim().MaxMonitoredItems, 0)) })
+	dyn(id.Server_ServerCapabilities_MaxMonitoredItemsPerSubscription, func() any { return uint32(lim().MaxMonitoredItemsPerSubscription) })
 	fixed(id.Server_ServerCapabilities_ServerProfileArray, []string{
 		"http://opcfoundation.org/UA-Profile/Server/MicroEmbeddedDevice",
 	})
 	fixed(id.Server_ServerCapabilities_LocaleIDArray, []string{"en"})
-	fixed(id.Server_ServerCapabilities_MinSupportedSampleRate, float64(lim.MinSamplingInterval/time.Millisecond))
-	fixed(id.Server_ServerCapabilities_MaxBrowseContinuationPoints, uint16(lim.MaxBrowseContinuationPoints))
+	dyn(id.Server_ServerCapabilities_MinSupportedSampleRate, func() any { return float64(lim().MinSamplingInterval / time.Millisecond) })
+	dyn(id.Server_ServerCapabilities_MaxBrowseContinuationPoints, func() any { return uint16(lim().MaxBrowseContinuationPoints) })
 	fixed(id.Server_ServerCapabilities_MaxQueryContinuationPoints, uint16(0))
-	fixed(id.Server_ServerCapabilities_MaxHistoryContinuationPoints, uint16(lim.MaxBrowseContinuationPoints))
+	dyn(id.Server_ServerCapabilities_MaxHistoryContinuationPoints, func() any { return uint16(lim().MaxBrowseContinuationPoints) })
 	fixed(id.Server_ServerCapabilities_MaxArrayLength, uint32(0))
 	fixed(id.Server_ServerCapabilities_MaxStringLength, uint32(0))
 	fixed(id.Server_ServerCapabilities_MaxByteStringLength, uint32(0))
@@ -96,7 +97,7 @@ func (s *Server) initServerObject() {
 		id.Server_ServerCapabilities_OperationLimits_MaxNodesPerTranslateBrowsePathsToNodeIDs,
 		id.Server_ServerCapabilities_OperationLimits_MaxMonitoredItemsPerCall,
 	} {
-		fixed(nid, maxNodes)
+		dyn(nid, maxNodes)
 	}
 	for _, nid := range []uint32{
 		id.Server_ServerCapabilities_OperationLimits_MaxNodesPerHistoryUpdateData,

@@ -375,7 +375,7 @@ func (s *Server) createItem(sub *subscription, who *Identity, ttr ua.TimestampsT
 		return fail(ua.StatusBadMonitoredItemFilterInvalid)
 	}
 	sub.mu.Lock()
-	full := len(sub.items) >= s.cfg.limits.MaxMonitoredItemsPerSubscription
+	full := len(sub.items) >= s.conf().limits.MaxMonitoredItemsPerSubscription
 	sub.mu.Unlock()
 	if full {
 		return fail(ua.StatusBadTooManyMonitoredItems)
@@ -479,7 +479,7 @@ func (s *Server) createItem(sub *subscription, who *Identity, ttr ua.TimestampsT
 
 // reviseItem sets the sampling interval and queue size.
 func (s *Server) reviseItem(it *monitoredItem, sub *subscription, p *ua.MonitoringParameters) {
-	lim := s.cfg.limits
+	lim := s.conf().limits
 	d := time.Duration(p.SamplingInterval * float64(time.Millisecond))
 	if p.SamplingInterval < 0 {
 		sub.mu.Lock()

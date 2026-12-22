@@ -261,7 +261,7 @@ func reserve(n *atomic.Int64, max int) bool {
 // addItem adds it, within the limits of the subscription, its session and
 // the server.
 func (sub *subscription) addItem(it *monitoredItem) ua.StatusCode {
-	lim := &sub.srv.cfg.limits
+	lim := &sub.srv.conf().limits
 	sub.mu.Lock()
 	defer sub.mu.Unlock()
 	if sub.stopped {
@@ -300,7 +300,7 @@ func (sub *subscription) owner() *Session {
 
 // revise applies the parameter rules of OPC 10000-4 §5.13.2.
 func (s *Server) revise(interval float64, lifetime, keepAlive uint32) (time.Duration, uint32, uint32) {
-	lim := s.cfg.limits
+	lim := s.conf().limits
 	d := time.Duration(interval * float64(time.Millisecond))
 	if math.IsNaN(interval) || d < lim.MinPublishingInterval {
 		d = lim.MinPublishingInterval
@@ -328,7 +328,7 @@ func (s *Server) revise(interval float64, lifetime, keepAlive uint32) (time.Dura
 // https://reference.opcfoundation.org/Core/Part4/v105/docs/5.13.2
 func (s *Server) createSubscription(ctx context.Context, r *Request) (ua.Response, error) {
 	req := r.Body.(*ua.CreateSubscriptionRequest)
-	if len(s.subs.ofSession(r.Session)) >= s.cfg.limits.MaxSubscriptionsPerSession {
+	if len(s.subs.ofSession(r.Session)) >= s.conf().limits.MaxSubscriptionsPerSession {
 		return nil, ua.StatusBadTooManySubscriptions
 	}
 	d, lt, ka := s.revise(req.RequestedPublishingInterval, req.RequestedLifetimeCount, req.RequestedMaxKeepAliveCount)
@@ -695,7 +695,7 @@ func (sub *subscription) cycle(poked bool) {
 			sub.seq = nextSeq(sub.seq)
 			msg.SequenceNumber = sub.seq
 			sub.retrans = append(sub.retrans, msg)
-			if max := sub.srv.cfg.limits.MaxRetransmissionQueue; len(sub.retrans) > max {
+			if max := sub.srv.conf().limits.MaxRetransmissionQueue; len(sub.retrans) > max {
 				sub.retrans = sub.retrans[len(sub.retrans)-max:]
 			}
 		} else {

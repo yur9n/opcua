@@ -24,7 +24,7 @@ func (s *Server) findServers(ctx context.Context, r *Request) (ua.Response, erro
 	if len(req.ServerURIs) > 0 {
 		match := false
 		for _, u := range req.ServerURIs {
-			if u == s.cfg.applicationURI {
+			if u == s.conf().applicationURI {
 				match = true
 			}
 		}
@@ -101,6 +101,9 @@ var testHookCreateSession func()
 // https://reference.opcfoundation.org/Core/Part4/v105/docs/5.6.2
 func (s *Server) createSession(ctx context.Context, r *Request) (ua.Response, error) {
 	req := r.Body.(*ua.CreateSessionRequest)
+	if !s.channelSecurityAllowed(r.SC.SecurityPolicyURI(), r.SC.SecurityMode()) {
+		return nil, ua.StatusBadSecurityPolicyRejected
+	}
 	gen := s.certCloseGen.Load()
 	if err := s.checkClient(r.SC, req); err != nil {
 		return nil, err
@@ -110,7 +113,7 @@ func (s *Server) createSession(ctx context.Context, r *Request) (ua.Response, er
 	}
 
 	timeout := time.Duration(req.RequestedSessionTimeout * float64(time.Millisecond))
-	switch lim := s.cfg.limits; {
+	switch lim := s.conf().limits; {
 	case timeout <= 0:
 		timeout = 60 * time.Second
 	case timeout < lim.MinSessionTimeout:
@@ -155,7 +158,7 @@ func (s *Server) createSession(ctx context.Context, r *Request) (ua.Response, er
 		AuthenticationToken:   sess.authToken,
 		RevisedSessionTimeout: float64(timeout / time.Millisecond),
 		ServerNonce:           nonce,
-		ServerCertificate:     s.cfg.certificate,
+		ServerCertificate:     s.conf().certificate,
 		ServerEndpoints:       s.endpointsFor(req.EndpointURL),
 		ServerSignature:       &ua.SignatureData{Signature: sig, Algorithm: alg},
 	}, nil
@@ -175,7 +178,7 @@ func (s *Server) checkClient(sc *uasc.SecureChannel, req *ua.CreateSessionReques
 	if !bytes.Equal(leafOf(req.ClientCertificate), leafOf(sc.RemoteCertificate())) || leafOf(req.ClientCertificate) == nil {
 		return ua.StatusBadSecurityChecksFailed
 	}
-	if ts := s.cfg.trustStore; ts != nil {
+	if ts := s.conf().trustStore; ts != nil {
 		appURI := ""
 		if req.ClientDescription != nil {
 			appURI = req.ClientDescription.ApplicationURI
@@ -198,6 +201,9 @@ func (s *Server) activateSession(ctx context.Context, r *Request) (ua.Response, 
 	sess.mu.Unlock()
 	if closed {
 		return nil, ua.StatusBadSessionClosed
+	}
+	if !s.channelSecurityAllowed(sc.SecurityPolicyURI(), sc.SecurityMode()) {
+		return nil, ua.StatusBadSecurityPolicyRejected
 	}
 
 	// A session may move to another channel only if that channel belongs
@@ -225,7 +231,8 @@ func (s *Server) activateSession(ctx context.Context, r *Request) (ua.Response, 
 	newNonce := randomBytes(sessionNonceLength)
 	sess.mu.Lock()
 	if sess.closed {
-		// It ended, e.g. by ActivationTimeout, during the authentication.
+		// It ended, e.g. by ActivationTimeout or Reconfigure, while the user
+		// was checked.
 		sess.mu.Unlock()
 		return nil, ua.StatusBadSessionClosed
 	}
@@ -237,6 +244,17 @@ func (s *Server) activateSession(ctx context.Context, r *Request) (ua.Response, 
 	sess.serverNonce = newNonce
 	sess.mu.Unlock()
 	s.subs.sessionChannelChanged(sess)
+
+	// Reconfigure may have disabled the token type or the channel's policy
+	// while the user was checked with the old options. It stores the new
+	// options before it looks at the sessions, and the session is marked
+	// activated above before the options are loaded here, so either
+	// Reconfigure sees this session activated or this check sees the new
+	// options.
+	if st := s.activationAllowed(s.conf(), sc, who); st != ua.StatusOK {
+		s.sessions.close(sess, true)
+		return nil, st
+	}
 
 	return &ua.ActivateSessionResponse{
 		ResponseHeader: okHeader(req),
@@ -251,6 +269,8 @@ func (s *Server) authenticate(ctx context.Context, sc *uasc.SecureChannel, serve
 		tok = ua.NewExtensionObject(&ua.AnonymousIdentityToken{PolicyID: "anonymous"})
 	}
 	channelPolicy := sc.SecurityPolicyURI()
+	// One configuration for the whole check: Reconfigure may replace it.
+	cfg := s.conf()
 
 	switch t := tok.Value.(type) {
 	case *ua.AnonymousIdentityToken:
@@ -268,7 +288,7 @@ func (s *Server) authenticate(ctx context.Context, sc *uasc.SecureChannel, serve
 		if p == nil || p.TokenType != ua.UserTokenTypeUserName {
 			return nil, ua.StatusBadIdentityTokenInvalid
 		}
-		if s.cfg.authUser == nil {
+		if cfg.authUser == nil {
 			return nil, ua.StatusBadIdentityTokenRejected
 		}
 		policy := p.SecurityPolicyURI
@@ -279,7 +299,7 @@ func (s *Server) authenticate(ctx context.Context, sc *uasc.SecureChannel, serve
 		if err != nil {
 			return nil, err
 		}
-		who, err := s.cfg.authUser(ctx, t.UserName, password)
+		who, err := cfg.authUser(ctx, t.UserName, password)
 		if err != nil {
 			return nil, userError(err)
 		}
@@ -295,16 +315,16 @@ func (s *Server) authenticate(ctx context.Context, sc *uasc.SecureChannel, serve
 		if p == nil || p.TokenType != ua.UserTokenTypeCertificate {
 			return nil, ua.StatusBadIdentityTokenInvalid
 		}
-		if s.cfg.authCert == nil {
+		if cfg.authCert == nil {
 			return nil, ua.StatusBadIdentityTokenRejected
 		}
 		cert, err := x509.ParseCertificate(t.CertificateData)
 		if err != nil {
 			return nil, ua.StatusBadIdentityTokenInvalid
 		}
-		store := s.cfg.userTrustStore
+		store := cfg.userTrustStore
 		if store == nil {
-			store = s.cfg.trustStore
+			store = cfg.trustStore
 		}
 		if store != nil {
 			if err := store.Validate(t.CertificateData, ""); err != nil {
@@ -327,11 +347,11 @@ func (s *Server) authenticate(ctx context.Context, sc *uasc.SecureChannel, serve
 		if err != nil {
 			return nil, ua.StatusBadUserSignatureInvalid
 		}
-		signed := append(append([]byte(nil), s.cfg.certificate...), serverNonce...)
+		signed := append(append([]byte(nil), cfg.certificate...), serverNonce...)
 		if err := enc.VerifySignature(signed, tokSig.Signature); err != nil {
 			return nil, ua.StatusBadUserSignatureInvalid
 		}
-		who, err := s.cfg.authCert(ctx, cert)
+		who, err := cfg.authCert(ctx, cert)
 		if err != nil {
 			return nil, userError(err)
 		}
@@ -364,7 +384,7 @@ func (s *Server) decryptPassword(policy string, t *ua.UserNameIdentityToken, ser
 		}
 		return string(t.Password), nil
 	}
-	enc, err := uapolicy.Asymmetric(policy, s.cfg.privateKey, nil)
+	enc, err := uapolicy.Asymmetric(policy, s.conf().privateKey, nil)
 	if err != nil {
 		return "", ua.StatusBadIdentityTokenInvalid
 	}

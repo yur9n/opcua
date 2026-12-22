@@ -171,6 +171,27 @@ _ = store.Untrust(thumb)
 srv.CloseSessionsWithCertificate(thumb) // a new CreateSession checks the trust list again and fails
 ```
 
+## Changing settings without a restart
+
+`srv.Reconfigure(opts...)` replaces the options of a running server, without `Close` and a new server (which disconnects every client for a few seconds). Pass the **complete** list of options, as to `New`; options left out return to their defaults:
+
+```go
+err := srv.Reconfigure(
+	server.Certificate(cert), server.PrivateKey(key), server.EndPoint("192.168.1.10", 4840),
+	server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt), // None removed
+	server.EnableAuthMode(ua.UserTokenTypeUserName),                              // anonymous removed
+	server.UserNameAuthenticator(auth), server.TrustStore(store),
+	server.SetLimits(server.Limits{MaxSessions: 20}),
+)
+if errors.Is(err, server.ErrRestartRequired) {
+	// the certificate, key, ApplicationURI, endpoints, listen address, BuildInfo names and MaxMessageSize need a new server
+}
+```
+
+- Can change: security policies and modes, user token types, `AnonymousReadOnly`, `LenientWriteTypes`, the authenticators, trust stores, limits, `HelloTimeout`, the logger.
+- At once: `GetEndpoints` returns the new endpoints; sessions on a policy or user token type that is no longer enabled are closed.
+- From the next request on: a new authenticator or trust store checks later logins and connections only; a lower limit does not remove the sessions, subscriptions and monitored items that exist, it refuses new ones.
+
 ## Layout
 
 | Path | Contents |

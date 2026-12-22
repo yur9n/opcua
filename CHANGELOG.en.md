@@ -14,6 +14,7 @@ Every difference from the gopcua base is listed in [docs/CHANGES.md](docs/CHANGE
 - Server: `Server.SetDisplayName` and `Server.SetDescription` change the display name and description of an existing node; the NodeId stays, so clients' monitored items are not affected. Before, the only way was `RemoveNode` and adding it again, which ended the monitored items of the whole subtree with `Bad_NodeIdUnknown`.
 - Server: `Server.CloseSessionsWithCertificate(thumbprint)` closes every session using a client certificate (for use after `certs.Store.Untrust`), and `SessionInfo` has `ClientCertThumbprint` (in the format of `certs.Thumbprint`). Before, the only way was to match the ApplicationUri against `ClientURI`, which several certificates can share.
 - Server: `Stats.MonitoredItems` reports the number of monitored items of the whole server, and the MaxMonitoredItems and MaxMonitoredItemsPerSubscription server capabilities the configured limits (they had no value).
+- Server: `Server.Reconfigure(opts...)` replaces the security policies, user token types, authenticators, trust stores, limits and other options without a new server; sessions on a policy or token type that is no longer enabled are closed, other connections are not affected. Options that need a new server, such as the certificate or endpoints, return `ErrRestartRequired`. The limits in ServerCapabilities are now read from the current options.
 
 ## v0.2.5 (2026-12-22)
 

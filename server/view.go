@@ -64,7 +64,7 @@ func (s *Server) page(sess *Session, refs []*ua.ReferenceDescription, max int) *
 	}
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
-	if len(sess.browseCPs) >= s.cfg.limits.MaxBrowseContinuationPoints {
+	if len(sess.browseCPs) >= s.conf().limits.MaxBrowseContinuationPoints {
 		return &ua.BrowseResult{StatusCode: ua.StatusBadNoContinuationPoints}
 	}
 	cp := randomBytes(16)

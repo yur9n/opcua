@@ -14,6 +14,7 @@
 - 伺服器：`Server.SetDisplayName`、`Server.SetDescription` 修改既有節點的顯示名稱與說明，NodeId 不變，用戶端的監控項目不受影響。之前只能 `RemoveNode` 再重建，整個子樹的監控項目都會收到 `Bad_NodeIdUnknown`。
 - 伺服器：`Server.CloseSessionsWithCertificate(thumbprint)` 關掉使用某張用戶端憑證的所有工作階段（`certs.Store.Untrust` 之後用）；`SessionInfo` 增加 `ClientCertThumbprint`（與 `certs.Thumbprint` 同格式）。之前只能用 ApplicationUri 比對 `ClientURI`，不同憑證可能同一個 URI。
 - 伺服器：`Stats.MonitoredItems` 回報整台伺服器目前的監控項目數；ServerCapabilities 的 MaxMonitoredItems、MaxMonitoredItemsPerSubscription 回報設定的上限（之前沒有值）。
+- 伺服器：`Server.Reconfigure(opts...)` 不重建伺服器就換掉加密原則、登入方式、驗證函式、信任清單、上限等選項；用到已關閉的加密原則或登入方式的工作階段會被關掉，其他連線不受影響。憑證、端點等需要重建的選項回 `ErrRestartRequired`。ServerCapabilities 的上限值改為讀取時取目前設定。
 
 ## v0.2.5（2026-12-22）
 

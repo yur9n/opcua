@@ -273,7 +273,7 @@ func (s *Server) withContinuation(sess *Session, node *ua.NodeID, next []byte, r
 	}
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
-	if len(sess.historyCPs) >= s.cfg.limits.MaxBrowseContinuationPoints {
+	if len(sess.historyCPs) >= s.conf().limits.MaxBrowseContinuationPoints {
 		return &ua.HistoryReadResult{StatusCode: ua.StatusBadNoContinuationPoints}
 	}
 	cp := randomBytes(16)

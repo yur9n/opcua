@@ -176,7 +176,7 @@ func (s *Server) checkOperations(n int) error {
 	if n == 0 {
 		return ua.StatusBadNothingToDo
 	}
-	if n > s.cfg.limits.MaxNodesPerRequest {
+	if n > s.conf().limits.MaxNodesPerRequest {
 		return ua.StatusBadTooManyOperations
 	}
 	return nil

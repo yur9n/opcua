@@ -241,7 +241,7 @@ func (s *Server) userAccessLevel(n *Node, who *Identity) byte {
 	if canRead != nil && !canRead(who) {
 		al &^= AccessLevelCurrentRead | AccessLevelHistoryRead
 	}
-	if who.Anonymous() && s.cfg.anonymousReadOnly {
+	if who.Anonymous() && s.conf().anonymousReadOnly {
 		al &^= AccessLevelCurrentWrite | AccessLevelHistoryWrite
 	}
 	if canWrite != nil && !canWrite(who) {
@@ -257,7 +257,7 @@ func (s *Server) userExecutable(n *Node, who *Identity) bool {
 	if !exe {
 		return false
 	}
-	if who.Anonymous() && s.cfg.anonymousReadOnly && !readOnly {
+	if who.Anonymous() && s.conf().anonymousReadOnly && !readOnly {
 		return false
 	}
 	return canCall == nil || canCall(who)
@@ -406,7 +406,7 @@ func (s *Server) writeAttribute(ctx context.Context, who *Identity, wv *ua.Write
 
 // callWrite runs a write callback bounded by WriteTimeout.
 func (s *Server) callWrite(ctx context.Context, h WriteFunc, who *Identity, nid *ua.NodeID, v *ua.Variant) ua.StatusCode {
-	ctx, cancel := context.WithTimeout(ctx, s.cfg.limits.WriteTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.conf().limits.WriteTimeout)
 	defer cancel()
 	done := make(chan ua.StatusCode, 1)
 	go func() {
@@ -481,7 +481,7 @@ func (s *Server) convertForWrite(dataType *ua.NodeID, valueRank int32, v *ua.Var
 	if v.Type() == want {
 		return v, ua.StatusOK
 	}
-	if isArray || !s.cfg.lenientWriteTypes || !isConvertible(v.Type()) || !isConvertible(want) {
+	if isArray || !s.conf().lenientWriteTypes || !isConvertible(v.Type()) || !isConvertible(want) {
 		return nil, ua.StatusBadTypeMismatch
 	}
 	return convertScalar(v, want)

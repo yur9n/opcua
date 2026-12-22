@@ -20,7 +20,10 @@ import (
 
 // Server is an OPC UA server.
 type Server struct {
-	cfg        *serverConfig
+	// cfg is the current configuration. It is never changed in place:
+	// Reconfigure stores a new one, so a reader that loaded it may keep
+	// using it.
+	cfg        atomic.Pointer[serverConfig]
 	listenAddr string
 
 	space    *AddressSpace
@@ -48,22 +51,21 @@ type Server struct {
 
 	eventSinks eventSinkSet
 	alarms     alarmManager
+
+	reconfMu sync.Mutex
 }
 
 // New returns a server. Call Start to serve. It loads the standard
 // address space (namespace 0); the server's own namespace 1 is its
 // ApplicationUri.
 func New(opts ...Option) *Server {
-	cfg := defaultConfig()
-	for _, opt := range opts {
-		opt(cfg)
-	}
+	cfg := buildConfig(opts)
 	s := &Server{
-		cfg:      cfg,
 		space:    newAddressSpace(),
 		handlers: make(map[uint16]Handler),
 		state:    ua.ServerStateSuspended,
 	}
+	s.cfg.Store(cfg)
 	s.sessions = newSessionManager(s)
 	s.subs = newSubscriptionManager(s)
 	s.cb = newChannelBroker(s)
@@ -73,17 +75,27 @@ func New(opts ...Option) *Server {
 		// build defect, not a runtime condition.
 		panic(err)
 	}
-	appURI := cfg.applicationURI
-	if appURI == "" {
-		appURI = "urn:opcua:server"
-		cfg.applicationURI = appURI
-	}
-	s.space.namespaceIndex(appURI) // ns=1
+	s.space.namespaceIndex(cfg.applicationURI) // ns=1
 	s.initServerObject()
 	s.initAlarms()
 	s.initHandlers()
 	return s
 }
+
+// buildConfig applies opts to the default configuration.
+func buildConfig(opts []Option) *serverConfig {
+	cfg := defaultConfig()
+	for _, opt := range opts {
+		opt(cfg)
+	}
+	if cfg.applicationURI == "" {
+		cfg.applicationURI = "urn:opcua:server"
+	}
+	return cfg
+}
+
+// conf returns the current configuration.
+func (s *Server) conf() *serverConfig { return s.cfg.Load() }
 
 // serverACK returns the ACK the server answers a Hello with, or nil for
 // the default.
@@ -117,7 +129,7 @@ func (s *Server) Endpoints() []*ua.EndpointDescription {
 }
 
 // URLs returns the endpoint URLs.
-func (s *Server) URLs() []string { return append([]string(nil), s.cfg.endpoints...) }
+func (s *Server) URLs() []string { return append([]string(nil), s.conf().endpoints...) }
 
 // Addr returns the address the server listens on, after Start.
 func (s *Server) Addr() net.Addr {
@@ -131,27 +143,19 @@ func (s *Server) Addr() net.Addr {
 
 // Start starts listening and serving. It returns when the server listens.
 func (s *Server) Start(ctx context.Context) error {
-	if len(s.cfg.endpoints) == 0 {
-		return fmt.Errorf("cannot start server: no endpoints defined")
+	cfg := s.conf()
+	if err := cfg.check(); err != nil {
+		return fmt.Errorf("cannot start server: %w", err)
 	}
-	if len(s.cfg.enabledSec) == 0 {
-		return fmt.Errorf("cannot start server: no security policy enabled; call EnableSecurity")
-	}
-	if len(s.cfg.enabledAuth) == 0 {
-		return fmt.Errorf("cannot start server: no user authentication enabled; call EnableAuthMode")
-	}
-	if s.securedPolicyEnabled() && (s.cfg.privateKey == nil || len(s.cfg.certificate) == 0) {
-		return fmt.Errorf("cannot start server: secured policies need Certificate and PrivateKey")
-	}
-	if s.cfg.trustStore == nil && s.securedPolicyEnabled() {
+	if cfg.trustStore == nil && cfg.securedPolicyEnabled() {
 		s.logWarn("no trust store configured: every client certificate is accepted; use server.TrustStore")
 	}
 
-	listen := s.cfg.endpoints[0]
-	if s.cfg.listenAddr != "" {
-		listen = "opc.tcp://" + s.cfg.listenAddr
+	listen := cfg.endpoints[0]
+	if cfg.listenAddr != "" {
+		listen = "opc.tcp://" + cfg.listenAddr
 	}
-	l, err := uacp.Listen(ctx, listen, s.cfg.serverACK())
+	l, err := uacp.Listen(ctx, listen, cfg.serverACK())
 	if err != nil {
 		return err
 	}
@@ -166,14 +170,18 @@ func (s *Server) Start(ctx context.Context) error {
 	s.mu.Unlock()
 
 	s.cb.allowedSecurity = s.channelAllowed
-	if ts := s.cfg.trustStore; ts != nil {
-		s.cb.verifyPeer = func(chain []byte) error { return ts.Validate(chain, "") }
+	// The current trust store, so that Reconfigure can change it.
+	s.cb.verifyPeer = func(chain []byte) error {
+		if ts := s.conf().trustStore; ts != nil {
+			return ts.Validate(chain, "")
+		}
+		return nil
 	}
 
 	s.wg.Add(2)
 	go func() { defer s.wg.Done(); s.sessions.run() }()
 	go func() { defer s.wg.Done(); s.acceptAndRegister(ctx, l) }()
-	s.logInfo("listening on %s, endpoints %v", l.Addr(), s.cfg.endpoints)
+	s.logInfo("listening on %s, endpoints %v", l.Addr(), s.conf().endpoints)
 	return nil
 }
 
@@ -204,7 +212,7 @@ func (s *Server) serverState() ua.ServerState {
 }
 
 func (s *Server) logf(level string, format string, args ...any) {
-	l := s.cfg.logger
+	l := s.conf().logger
 	if l == nil {
 		return
 	}
@@ -229,7 +237,11 @@ func (s *Server) logError(format string, args ...any) { s.logf("error", format, 
 // securityEnabled reports whether the security policy and mode pair was
 // enabled with EnableSecurity.
 func (s *Server) securityEnabled(policyURI string, mode ua.MessageSecurityMode) bool {
-	for _, sec := range s.cfg.enabledSec {
+	return s.conf().securityEnabled(policyURI, mode)
+}
+
+func (c *serverConfig) securityEnabled(policyURI string, mode ua.MessageSecurityMode) bool {
+	for _, sec := range c.enabledSec {
 		if sec.secPolicy == policyURI && sec.secMode == mode {
 			return true
 		}
@@ -237,14 +249,40 @@ func (s *Server) securityEnabled(policyURI string, mode ua.MessageSecurityMode) 
 	return false
 }
 
+// authEnabled reports whether the user token type was enabled with
+// EnableAuthMode.
+func (c *serverConfig) authEnabled(t ua.UserTokenType) bool {
+	for _, a := range c.enabledAuth {
+		if a == t {
+			return true
+		}
+	}
+	return false
+}
+
 // securedPolicyEnabled reports whether any policy other than None is enabled.
-func (s *Server) securedPolicyEnabled() bool {
-	for _, sec := range s.cfg.enabledSec {
+func (c *serverConfig) securedPolicyEnabled() bool {
+	for _, sec := range c.enabledSec {
 		if sec.secPolicy != ua.SecurityPolicyURINone {
 			return true
 		}
 	}
 	return false
+}
+
+// check reports a configuration the server cannot run with.
+func (c *serverConfig) check() error {
+	switch {
+	case len(c.endpoints) == 0:
+		return fmt.Errorf("no endpoints defined")
+	case len(c.enabledSec) == 0:
+		return fmt.Errorf("no security policy enabled; call EnableSecurity")
+	case len(c.enabledAuth) == 0:
+		return fmt.Errorf("no user authentication enabled; call EnableAuthMode")
+	case c.securedPolicyEnabled() && (c.privateKey == nil || len(c.certificate) == 0):
+		return fmt.Errorf("secured policies need Certificate and PrivateKey")
+	}
+	return nil
 }
 
 // channelAllowed reports whether a client may open a secure channel with
@@ -296,7 +334,7 @@ func (s *Server) acceptAndRegister(ctx context.Context, l *uacp.Listener) {
 		}
 		backoff = 0
 		if !s.cb.admit() {
-			s.logWarn("refusing connection from %s: %d connections open", c.RemoteAddr(), s.cfg.limits.MaxConnections)
+			s.logWarn("refusing connection from %s: %d connections open", c.RemoteAddr(), s.conf().limits.MaxConnections)
 			c.SendError(ua.StatusBadTCPNotEnoughResources)
 			c.Close()
 			continue
@@ -313,7 +351,7 @@ func (s *Server) acceptAndRegister(ctx context.Context, l *uacp.Listener) {
 // handshakeAndRegister runs the server side of the HEL/ACK handshake,
 // bounded by the server's Hello timeout, then serves the connection.
 func (s *Server) handshakeAndRegister(ctx context.Context, l *uacp.Listener, c *uacp.Conn) {
-	hctx, cancel := context.WithTimeout(ctx, s.cfg.helloTimeout)
+	hctx, cancel := context.WithTimeout(ctx, s.conf().helloTimeout)
 	err := c.ServerHandshake(hctx, l.Endpoint())
 	cancel()
 	if err != nil {
@@ -322,20 +360,20 @@ func (s *Server) handshakeAndRegister(ctx context.Context, l *uacp.Listener, c *
 		return
 	}
 	s.logDebug("connection from %s", c.RemoteAddr())
-	s.cb.serve(ctx, c, s.cfg.certificate, s.cfg.privateKey)
+	s.cb.serve(ctx, c, s.conf().certificate, s.conf().privateKey)
 }
 
 // initEndpoints builds the endpoint descriptions from the enabled security
 // policies and user token types.
 func (s *Server) initEndpoints() {
 	var endpoints []*ua.EndpointDescription
-	for _, sec := range s.cfg.enabledSec {
-		for _, u := range s.cfg.endpoints {
+	for _, sec := range s.conf().enabledSec {
+		for _, u := range s.conf().endpoints {
 			ep := &ua.EndpointDescription{
 				EndpointURL:         u,
 				SecurityLevel:       uapolicy.SecurityLevel(sec.secPolicy, sec.secMode),
 				Server:              s.applicationDescription(),
-				ServerCertificate:   s.cfg.certificate,
+				ServerCertificate:   s.conf().certificate,
 				SecurityMode:        sec.secMode,
 				SecurityPolicyURI:   sec.secPolicy,
 				TransportProfileURI: "http://opcfoundation.org/UA-Profile/Transport/uatcp-uasc-uabinary",
@@ -351,9 +389,9 @@ func (s *Server) initEndpoints() {
 
 func (s *Server) applicationDescription() *ua.ApplicationDescription {
 	return &ua.ApplicationDescription{
-		ApplicationURI:  s.cfg.applicationURI,
-		ProductURI:      s.cfg.productURI,
-		ApplicationName: ua.NewLocalizedText(s.cfg.applicationName),
+		ApplicationURI:  s.conf().applicationURI,
+		ProductURI:      s.conf().productURI,
+		ApplicationName: ua.NewLocalizedText(s.conf().applicationName),
 		ApplicationType: ua.ApplicationTypeServer,
 		DiscoveryURLs:   s.URLs(),
 	}
@@ -368,8 +406,8 @@ const tokenPolicyNone = ua.SecurityPolicyURIBasic256Sha256
 // given channel security policy.
 func (s *Server) userTokenPolicies(channelPolicy string) []*ua.UserTokenPolicy {
 	var out []*ua.UserTokenPolicy
-	haveCert := len(s.cfg.certificate) > 0 && s.cfg.privateKey != nil
-	for _, t := range s.cfg.enabledAuth {
+	haveCert := len(s.conf().certificate) > 0 && s.conf().privateKey != nil
+	for _, t := range s.conf().enabledAuth {
 		p := &ua.UserTokenPolicy{TokenType: t}
 		switch t {
 		case ua.UserTokenTypeAnonymous:
