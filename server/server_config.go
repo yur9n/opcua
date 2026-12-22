@@ -44,8 +44,9 @@ type serverConfig struct {
 	trustStore     *certs.Store
 	userTrustStore *certs.Store
 
-	helloTimeout time.Duration
-	limits       Limits
+	helloTimeout   time.Duration
+	maxMessageSize uint32
+	limits         Limits
 
 	logger Logger
 }
@@ -312,6 +313,17 @@ func HelloTimeout(d time.Duration) Option {
 			s.helloTimeout = d
 		}
 	}
+}
+
+// MaxMessageSize sets the largest message, in bytes, the server accepts
+// from a client (the MaxMessageSize of the HEL/ACK handshake); 0 keeps the
+// default of 2 MiB. Raise it when clients send larger requests, such as
+// gopcua recreating all monitored items of a large subscription in one
+// CreateMonitoredItems after a reconnect. A secure channel may hold up to
+// 64 unfinished messages, so this also bounds the memory one connection
+// can take.
+func MaxMessageSize(bytes uint32) Option {
+	return func(s *serverConfig) { s.maxMessageSize = bytes }
 }
 
 // Logger is the logging interface of the server; *slog.Logger implements

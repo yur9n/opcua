@@ -128,6 +128,8 @@ To keep a misconfigured client from using up the memory, `MaxMonitoredItemsPerSe
 
 The client's `Subscribe` takes any number of points; it splits them by the server's limits and opens more subscriptions as needed.
 
+Some clients (gopcua, for one) recreate all items of a subscription in one request after a reconnect, so keep `MaxNodesPerRequest` at least `MaxMonitoredItemsPerSubscription`; otherwise a larger subscription keeps failing with `Bad_TooManyOperations` after a reconnect. Such a request can also pass the server's default message size limit of 2 MiB (about 50 bytes per item, some 40,000 items); raise it with `server.MaxMessageSize(8 << 20)` if needed.
+
 For reference (240,000 points, every point updated each second, all subscribed by one client, Aes256 SignAndEncrypt, Linux amd64):
 
 | | Memory (RSS) |

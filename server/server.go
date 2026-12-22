@@ -79,6 +79,21 @@ func New(opts ...Option) *Server {
 	return s
 }
 
+// serverACK returns the ACK the server answers a Hello with, or nil for
+// the default.
+func (c *serverConfig) serverACK() *uacp.Acknowledge {
+	if c.maxMessageSize == 0 {
+		return nil
+	}
+	ack := *uacp.DefaultServerACK
+	ack.MaxMessageSize = c.maxMessageSize
+	// Enough chunks of the receive buffer size to carry such a message.
+	if n := c.maxMessageSize/ack.ReceiveBufSize + 1; n > ack.MaxChunkCount {
+		ack.MaxChunkCount = n
+	}
+	return &ack
+}
+
 // ListenAddress makes the server listen on addr (host:port, e.g.
 // "0.0.0.0:4840") instead of the host and port of the first endpoint.
 func ListenAddress(addr string) Option {
@@ -130,7 +145,7 @@ func (s *Server) Start(ctx context.Context) error {
 	if s.cfg.listenAddr != "" {
 		listen = "opc.tcp://" + s.cfg.listenAddr
 	}
-	l, err := uacp.Listen(ctx, listen, nil)
+	l, err := uacp.Listen(ctx, listen, s.cfg.serverACK())
 	if err != nil {
 		return err
 	}

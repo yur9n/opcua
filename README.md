@@ -128,6 +128,8 @@ server.SetLimits(server.Limits{
 
 用戶端的 `Subscribe` 不限點數，會依伺服器的上限自動分批、自動多開訂閱。
 
+有些用戶端（例如 gopcua）斷線重連後會用一個請求重建整個訂閱的項目，所以 `MaxNodesPerRequest` 最好不小於 `MaxMonitoredItemsPerSubscription`，否則較大的訂閱重連後會一直回 `Bad_TooManyOperations`。這樣的請求也可能超過伺服器預設的訊息大小上限 2 MiB（每個項目約 50 位元組，約 4 萬項），需要時用 `server.MaxMessageSize(8 << 20)` 調高。
+
 參考數據（24 萬點、所有點每秒更新、用戶端全部訂閱、Aes256 SignAndEncrypt，Linux amd64）：
 
 | | 記憶體（RSS） |
