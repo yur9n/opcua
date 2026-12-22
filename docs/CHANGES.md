@@ -159,3 +159,4 @@
 ## 未發布
 
 - **安全通道計時器留住整個伺服器**（`uasc`、`server`）：伺服器通道的 token 到期計時器（`time.AfterFunc`，lifetime × 1.25，最長 75 分鐘）在通道結束時沒有停止，回呼經 `Config.AllowedSecurity` 抓住整個 `Server`，`Close` 後的伺服器要等計時器觸發才可回收。`uasc` 新增 `SecureChannel.StopTimers`（停止計時器並不再設定，`instancesMu` 保護），`SecureChannel.Close` 也會呼叫；`server` 在通道連線結束時呼叫。`Timer.Stop` 只做標記，計時器與回呼可能留在執行期的計時器堆積直到原定時間，所以回呼只抓小物件 `tokenExpiry`，經 `atomic.Pointer` 找通道，停止時與續期換掉時清空指標；與回呼同時發生時，回呼在 `instancesMu` 下確認自己仍是通道目前的到期計時器才關閉連線。測試輔助套件 `internal/timertest` 確認物件在執行期仍保留已停止計時器時就能回收。
+- **訂閱編號隨機起算**（`server`）：`subscriptionManager.nextSub` 以 `crypto/rand` 取起始值（跳過 0 與使用中的編號，uint32 溢位時回繞），前一個伺服器實例的編號在新實例上回 `BadSubscriptionIdInvalid`；剛好重疊的機率約為（舊編號數＋新編號數）/2^32。
